@@ -302,7 +302,7 @@ export function createApp({ repo, storage, worker, media, config }) {
 
       res.json({
         youtubeId,
-        thumbnailUrl: enriched.artworkUrl || info.thumbnailUrl || null,
+        thumbnailUrl: info.thumbnailUrl || `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
         durationSeconds: info.durationSeconds || 0,
         metadata: enriched,
       })

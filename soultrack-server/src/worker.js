@@ -70,11 +70,12 @@ export function createIngestionWorker({ repo, storage, media, concurrency = 2 })
         }
       }
 
-      let thumbnailUrl = meta.artworkUrl || info.thumbnailUrl
+      let thumbnailUrl = info.thumbnailUrl || `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`
       let thumbnailKey = null
       let cover = await media.downloadImageFile(thumbnailUrl, tmpDir).catch(() => null)
-      if (!cover && meta.artworkUrl && info.thumbnailUrl) {
-        cover = await media.downloadImageFile(info.thumbnailUrl, tmpDir).catch(() => null)
+      if (!cover && info.thumbnailUrl) {
+        thumbnailUrl = `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`
+        cover = await media.downloadImageFile(thumbnailUrl, tmpDir).catch(() => null)
       }
       if (cover) {
         thumbnailKey = `covers/${songId}.${cover.ext}`
