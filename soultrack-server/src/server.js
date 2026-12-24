@@ -12,6 +12,7 @@ const pool = createPool(config.databaseUrl)
 
 const repo = createPgRepository(pool)
 
+
 if (config.autoMigrate) {
   await runMigrations(pool)
   const backfilled = await repo.backfillMissingSongMetadata()
@@ -22,7 +23,7 @@ if (config.autoMigrate) {
 
 const storage = createStorage(config)
 const media = createMediaTools(config)
-const worker = createIngestionWorker({ repo, storage, media })
+const worker = createIngestionWorker({ repo, storage, media, minDurationSeconds: 75 })
 const app = createApp({ repo, storage, worker, media, config })
 
 const pendingSongs = await repo.listProcessingYoutubeSongs()

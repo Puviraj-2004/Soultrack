@@ -124,6 +124,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
+import androidx.compose.runtime.LaunchedEffect
 
 enum class MainTab { HOME, SEARCH, LIBRARY, SETTINGS }
 
@@ -162,6 +163,11 @@ fun SoultrackAppUi(viewModel: MainViewModel) {
     val audioFxState by viewModel.audioFxState.collectAsStateWithLifecycle()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    LaunchedEffect(activeTab) {
+        if (activeTab == MainTab.SETTINGS) {
+            viewModel.updateCacheSize()
+        }
+    }
     var showFullPlayer by rememberSaveable { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<SongDto?>(null) }
     var queueMenuTarget by remember { mutableStateOf<Pair<Int, SongDto>?>(null) }
@@ -637,7 +643,7 @@ private fun HomeScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Most played · 3×3",
+                                        text = "Fresh mix · 3×3",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -732,7 +738,7 @@ private fun HomeScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Swipe · ${state.homeFilteredSongs.size} of ${state.homeTotalMatchingCount}",
+                                    text = "Swipe",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -910,7 +916,7 @@ private fun SearchScreen(
                 value = state.searchQuery,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Type to search songs, moods, artists...") },
+                placeholder = { Text("Search songs, artists, movies, eras...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotBlank()) {
@@ -1063,7 +1069,7 @@ private fun SearchScreen(
                             onClick = { onSelectTag("Charts") }
                         )
                         SearchDiscoveryCard(
-                            title = "Moods &\ngenres",
+                            title = "Artists &\neras",
                             icon = Icons.Rounded.Mood,
                             modifier = Modifier.weight(1f),
                             onClick = { showMoodTags = !showMoodTags }
@@ -1091,11 +1097,7 @@ private fun SearchScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Top ${state.searchResults.size} of ${state.searchTotalMatchingCount}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        
                         if (hasActiveFilter) {
                             Spacer(Modifier.width(8.dp))
                             TextButton(
@@ -2352,29 +2354,28 @@ private fun FullPlayerSheet(
     onOpenQueueItemMenu: (Int, SongDto) -> Unit
 ) {
     val song = playerState.currentSong ?: return
-    val metadataChips = listOf(song.genre, song.mood, song.language)
+    val metadataChips = listOf(song.album, song.language)
         .map { it.trim() }
-        .filter { it.isNotEmpty() }
+        .filter { it.isNotEmpty() && !it.equals(song.title, ignoreCase = true) }
         .distinct()
 
     var selectedQueueTag by remember(song.id, playerState.queue.size) { mutableStateOf("All") }
     val queueTags = remember(playerState.queue) {
         val counts = linkedMapOf<String, Int>()
         playerState.queue.forEach { qSong ->
-            listOf(qSong.genre, qSong.mood, qSong.language)
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
+            val primary = qSong.artist.split(',').firstOrNull()?.trim().orEmpty()
+            listOf(primary, qSong.language.trim())
+                .filter { it.length >= 3 && !it.equals("Unknown Artist", ignoreCase = true) }
                 .distinct()
                 .forEach { t -> counts[t] = (counts[t] ?: 0) + 1 }
-        }
-        listOf("All") + counts.entries.sortedByDescending { it.value }.map { it.key }.take(7)
+            }
+            listOf("All") + counts.entries.sortedByDescending { it.value }.map { it.key }.take(7)
     }
     val indexedQueue = remember(playerState.queue, selectedQueueTag) {
         playerState.queue.mapIndexedNotNull { idx, item ->
             val matches = selectedQueueTag == "All" ||
-                item.genre.equals(selectedQueueTag, ignoreCase = true) ||
-                item.mood.equals(selectedQueueTag, ignoreCase = true) ||
-                item.language.equals(selectedQueueTag, ignoreCase = true)
+                item.language.equals(selectedQueueTag, ignoreCase = true) ||
+                item.artist.contains(selectedQueueTag, ignoreCase = true)
             if (matches) idx to item else null
         }
     }
@@ -2561,11 +2562,7 @@ private fun FullPlayerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (playerState.isSmartMix) {
-                                "Up Next · ${playerState.queue.size}"
-                            } else {
-                                "Playlist Queue · ${playerState.queue.size}"
-                            },
+                            text = if (playerState.isSmartMix) "Up Next" else "Playlist Queue",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,

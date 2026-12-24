@@ -110,7 +110,7 @@ class AudioFxManager(private val context: Context) {
 
     @Synchronized
     fun attachSession(audioSessionId: Int) {
-        if (audioSessionId == 0 && equalizer != null) return
+        if (audioSessionId == 0) return
         if (audioSessionId == currentSessionId && equalizer != null) return
 
         releaseEffects()
@@ -127,13 +127,11 @@ class AudioFxManager(private val context: Context) {
             eq.enabled = isEnabled
             bb.enabled = isEnabled
 
-            // Configure BassBoost
             val bassStrength = _state.value.bassBoostStrength
             if (bb.strengthSupported) {
                 bb.setStrength(bassStrength.toShort())
             }
 
-            // Configure Equalizer Bands
             val numBands = eq.numberOfBands.toInt().coerceAtLeast(1)
             val range = eq.bandLevelRange ?: shortArrayOf(-1500, 1500)
             val minMb = range[0]
@@ -163,7 +161,6 @@ class AudioFxManager(private val context: Context) {
                 )
             }
         }.onFailure {
-            // Devices or emulators with missing audiofx HAL still allow simulated UI controls
             _state.update { it.copy(isAvailable = true) }
         }
     }
@@ -212,22 +209,32 @@ class AudioFxManager(private val context: Context) {
 
     fun setPreset(presetName: String) {
         val levels = PRESET_LEVELS[presetName] ?: return
-        val bass = PRESET_BASS[presetName] ?: 0
+        val clampedBass = (PRESET_BASS[presetName] ?: 0).coerceIn(0, 1000)
 
-        prefs.edit().putString("preset", presetName).putInt("bass_boost", bass).apply()
-        setBassBoost(bass)
+        runCatching {
+            bassBoost?.let {
+                if (it.strengthSupported) {
+                    it.setStrength(clampedBass.toShort())
+                }
+            }
+        }
+
+        val editor = prefs.edit()
+            .putString("preset", presetName)
+            .putInt("bass_boost", clampedBass)
 
         val updatedBands = _state.value.bands.mapIndexed { idx, band ->
             val newLevel = levels.getOrElse(idx) { 0 }.toShort().coerceIn(band.minMb, band.maxMb)
-            prefs.edit().putInt("band_$idx", newLevel.toInt()).apply()
+            editor.putInt("band_$idx", newLevel.toInt())
             runCatching { equalizer?.setBandLevel(band.bandIndex, newLevel) }
             band.copy(levelMb = newLevel)
         }
+        editor.apply()
 
         _state.update {
             it.copy(
                 selectedPreset = presetName,
-                bassBoostStrength = bass,
+                bassBoostStrength = clampedBass,
                 bands = updatedBands
             )
         }

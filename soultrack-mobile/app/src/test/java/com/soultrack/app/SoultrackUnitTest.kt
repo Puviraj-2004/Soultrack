@@ -442,50 +442,47 @@ class SoultrackUnitTest {
     }
 
     @Test
-    fun smartQueuePrioritizesRealMetadataOverSharedPlaylistMembership() {
+    fun smartQueuePrioritizesArtistPlaylistLanguageAndEra() {
         val seed = SongDto(
             id = "seed",
             title = "Munbe Vaa",
-            artist = "Shreya Ghoshal",
+            artist = "A.R. Rahman, Shreya Ghoshal",
             durationSeconds = 220,
             audioUrl = "https://cdn/seed.m4a",
-            genre = "Melody",
-            mood = "Romantic",
             language = "Tamil",
-            tags = listOf("Acoustic", "90s"),
-            playlistIds = listOf("shared-pl")
+            album = "Sillunu Oru Kaadhal",
+            tags = listOf("2000s"),
+            playlistIds = listOf("night-pl")
         )
-        val samePlaylistUnrelated = SongDto(
-            id = "shared-pl-edm",
-            title = "Laser Bass Drop",
+        val unrelated = SongDto(
+            id = "unrelated",
+            title = "Laser Drop",
             artist = "DJ Volt",
             durationSeconds = 190,
             audioUrl = "https://cdn/edm.m4a",
-            genre = "EDM",
-            mood = "Party",
             language = "English",
-            tags = listOf("Club", "Workout"),
-            playlistIds = listOf("shared-pl")
-        )
-        val metadataMatch = SongDto(
-            id = "meta-match",
-            title = "Vaseegara",
-            artist = "Bombay Jayashri",
-            durationSeconds = 215,
-            audioUrl = "https://cdn/meta.m4a",
-            genre = "Melody",
-            mood = "Romantic",
-            language = "Tamil",
-            tags = listOf("Acoustic", "Classic"),
+            album = "Club",
+            tags = listOf("2020s"),
             playlistIds = emptyList()
+        )
+        val relatedMatch = SongDto(
+            id = "related-match",
+            title = "New York Nagaram",
+            artist = "A.R. Rahman",
+            durationSeconds = 215,
+            audioUrl = "https://cdn/match.m4a",
+            language = "Tamil",
+            album = "Sillunu Oru Kaadhal",
+            tags = listOf("2000s"),
+            playlistIds = listOf("night-pl")
         )
 
         val built = SmartQueueEngine.buildRelatedQueue(
             seed = seed,
-            pool = listOf(samePlaylistUnrelated, seed, metadataMatch),
+            pool = listOf(unrelated, seed, relatedMatch),
             random = Random(9)
         )
-        assertEquals(listOf("seed", "meta-match", "shared-pl-edm"), built.map { it.id })
+        assertEquals(listOf("seed", "related-match", "unrelated"), built.map { it.id })
     }
 
     @Test
@@ -494,89 +491,78 @@ class SoultrackUnitTest {
             id = "seed-aasa",
             title = "Aasa Kooda",
             artist = "Sai Abhyankkar",
-            genre = "Melody",
-            mood = "Romantic",
             language = "Tamil",
-            tags = listOf("Acoustic", "Feel Good"),
+            album = "Think Indie",
+            tags = listOf("2020s"),
+            playlistIds = listOf("pl-fav"),
             audioUrl = "https://cdn/aasa.m4a"
         )
         val seedProfile = SmartQueueEngine.extractProfile(seed)
 
-        // 1. Same Language: 25 points
+        // 1. Same Artist: 35 points
+        val artistOnly = SongDto(
+            id = "artist-only",
+            title = "Other Track",
+            artist = "Sai Abhyankkar",
+            language = "Telugu",
+            audioUrl = "https://cdn/artist.m4a"
+        )
+        assertEquals(35.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(artistOnly)), 0.001)
+
+        // 2. Shared Playlist: 30 points
+        val playlistOnly = SongDto(
+            id = "pl-only",
+            title = "Different Song",
+            artist = "Coldplay",
+            language = "English",
+            playlistIds = listOf("pl-fav"),
+            audioUrl = "https://cdn/pl.m4a"
+        )
+        assertEquals(30.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(playlistOnly)), 0.001)
+
+        // 3. Same Language: 25 points
         val langOnly = SongDto(
             id = "lang-only",
             title = "Kuthu Fire",
             artist = "Anirudh",
-            genre = "Kuthu",
-            mood = "Energetic",
             language = "Tamil",
             audioUrl = "https://cdn/lang.m4a"
         )
         assertEquals(25.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(langOnly)), 0.001)
 
-        // 2. Same Genre: 30 points
-        val genreOnly = SongDto(
-            id = "genre-only",
-            title = "Tum Hi Ho",
-            artist = "Arijit Singh",
-            genre = "Melody",
-            mood = "Sad",
-            language = "Hindi",
-            audioUrl = "https://cdn/genre.m4a"
-        )
-        assertEquals(30.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(genreOnly)), 0.001)
-
-        // 3. Same Mood: 30 points
-        val moodOnly = SongDto(
-            id = "mood-only",
-            title = "Perfect",
-            artist = "Ed Sheeran",
-            genre = "Pop",
-            mood = "Romantic",
+        // 4. Same Era: 25 points
+        val eraOnly = SongDto(
+            id = "era-only",
+            title = "Blinding Lights",
+            artist = "The Weeknd",
             language = "English",
-            audioUrl = "https://cdn/mood.m4a"
+            tags = listOf("2020s"),
+            audioUrl = "https://cdn/era.m4a"
         )
-        assertEquals(30.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(moodOnly)), 0.001)
+        assertEquals(25.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(eraOnly)), 0.001)
 
-        // 4. Shared Tags & Style: 25 points
-        val tagStyleOnly = SongDto(
-            id = "tag-only",
-            title = "Chill Lofi Theme",
-            artist = "Instrumental Guy",
-            genre = "Instrumental",
-            mood = "Chill",
-            language = "Instrumental",
-            tags = listOf("Acoustic"),
-            audioUrl = "https://cdn/tag.m4a"
+        // 5. Same Album: 10 points
+        val albumOnly = SongDto(
+            id = "album-only",
+            title = "Outro",
+            artist = "Someone Else",
+            language = "English",
+            album = "Think Indie",
+            audioUrl = "https://cdn/album.m4a"
         )
-        val tagScore = SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(tagStyleOnly))
-        assertTrue("Tag score should be positive up to 25.0: $tagScore", tagScore in 10.0..25.0)
+        assertEquals(10.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(albumOnly)), 0.001)
 
-        // 5. Same Artist: 15 points
-        val artistOnly = SongDto(
-            id = "artist-only",
-            title = "Different Song",
-            artist = "Sai Abhyankkar",
-            genre = "EDM",
-            mood = "Party",
-            language = "Telugu",
-            audioUrl = "https://cdn/artist.m4a"
-        )
-        assertEquals(15.0, SmartQueueEngine.scoreSimilarity(seedProfile, SmartQueueEngine.extractProfile(artistOnly)), 0.001)
-
-        // 6. Test dynamic shuffling across plays
-        val match1 = SongDto(id = "m1", title = "Pavazha Malli", artist = "Sai Abhyankkar", genre = "Melody", mood = "Romantic", language = "Tamil", audioUrl = "https://cdn/1.m4a")
-        val match2 = SongDto(id = "m2", title = "Katchi Sera", artist = "Sai Abhyankkar", genre = "Melody", mood = "Romantic", language = "Tamil", audioUrl = "https://cdn/2.m4a")
-        val match3 = SongDto(id = "m3", title = "Malare", artist = "Vidyasagar", genre = "Melody", mood = "Romantic", language = "Tamil", audioUrl = "https://cdn/3.m4a")
-        val match4 = SongDto(id = "m4", title = "Munbe Vaa", artist = "AR Rahman", genre = "Melody", mood = "Romantic", language = "Tamil", audioUrl = "https://cdn/4.m4a")
-        val pool = listOf(match1, match2, match3, match4, langOnly)
+        // 6. Dynamic shuffling across plays
+        val match1 = SongDto(id = "m1", title = "Pavazha Malli", artist = "Sai Abhyankkar", language = "Tamil", tags = listOf("2020s"), audioUrl = "https://cdn/1.m4a")
+        val match2 = SongDto(id = "m2", title = "Katchi Sera", artist = "Sai Abhyankkar", language = "Tamil", tags = listOf("2020s"), audioUrl = "https://cdn/2.m4a")
+        val match3 = SongDto(id = "m3", title = "Malare", artist = "Vidyasagar", language = "Tamil", tags = listOf("2020s"), audioUrl = "https://cdn/3.m4a")
+        val match4 = SongDto(id = "m4", title = "Munbe Vaa", artist = "AR Rahman", language = "Tamil", tags = listOf("2020s"), audioUrl = "https://cdn/4.m4a")
+        val pool = listOf(match1, match2, match3, match4, albumOnly)
 
         val run1 = SmartQueueEngine.buildRelatedQueue(seed, pool, Random(1)).drop(1).map { it.id }
         val run2 = SmartQueueEngine.buildRelatedQueue(seed, pool, Random(99)).drop(1).map { it.id }
-        // Verify both runs produce different fresh shuffles of the high matching melodies
         assertTrue("run1: $run1 vs run2: $run2", run1 != run2)
-        // Verify unrelated / language-only track remains at the tail (index 4)
-        assertEquals("lang-only", run1.last())
-        assertEquals("lang-only", run2.last())
+        assertEquals("album-only", run1.last())
+        assertEquals("album-only", run2.last())
     }
 }

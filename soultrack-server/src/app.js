@@ -30,6 +30,20 @@ function isHttpUrl(value) {
   }
 }
 
+function cleanSongNameLine(rawLine) {
+  const trimmed = String(rawLine || '').trim()
+  if (!trimmed) return ''
+  // Ignore markdown headings, horizontal rules, or URLs
+  if (/^(?:#{1,6}\s|---+|\*\*\*+|===+|https?:\/\/)/i.test(trimmed)) return ''
+  const cleaned = trimmed
+    .replace(/^\s*(?:\d+[\.\)\-:]|[-*•])\s+/, '')
+    .replace(/[*_`~]/g, '')
+    .replace(/[–—]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned.length >= 2 ? cleaned.slice(0, 180) : ''
+}
+
 function cleanTitleFromFilename(filename) {
   const withoutExt = (filename || '').replace(/\.[^/.]+$/, '')
   const cleaned = withoutExt
@@ -96,6 +110,15 @@ export function createApp({ repo, storage, worker, media, config }) {
   const app = express()
   app.set('trust proxy', 1)
 
+  let resolvingNamesCount = 0
+  let enrichingCount = 0
+
+  const getExtendedWorkerStats = () => ({
+    ...worker.stats(),
+    resolving: resolvingNamesCount,
+    enriching: enrichingCount,
+  })
+
   const adminGuard = requireAdmin(config)
   const localhostOnlyGuard = (req, res, next) => {
     if (config.nodeEnv === 'production') {
@@ -131,6 +154,102 @@ export function createApp({ repo, storage, worker, media, config }) {
     },
   })
 
+  async function queueYoutubeId(youtubeId, playlistId, overrides = null) {
+    const existing = await repo.findSongByYoutubeId(youtubeId)
+    if (existing) {
+      if (existing.status === 'READY') {
+        if (playlistId) {
+          await repo.addSongToPlaylist(playlistId, existing.id).catch(() => {})
+        }
+        return { youtubeId, status: 'duplicate', title: existing.title, songId: existing.id }
+      }
+      if (existing.status === 'FAILED') {
+        await repo.updateSong(existing.id, {
+          status: 'PROCESSING',
+          error_message: null,
+        })
+        worker.enqueue({ songId: existing.id, youtubeId, playlistId, overrides })
+        return { youtubeId, status: 'retried', songId: existing.id }
+      }
+      return { youtubeId, status: 'processing', songId: existing.id }
+    }
+
+    const created = await repo.createSong({
+      source_type: 'youtube',
+      youtube_id: youtubeId,
+      title: overrides?.title || `Importing ${youtubeId}...`,
+      artist: overrides?.artist || 'Processing...',
+      genre: overrides?.genre || '',
+      mood: overrides?.mood || '',
+      language: overrides?.language || '',
+      album: overrides?.album || '',
+      tags: Array.isArray(overrides?.tags) ? overrides.tags : [],
+      duration_seconds: 0,
+      audio_url: '',
+      status: 'PROCESSING',
+    })
+
+    worker.enqueue({ songId: created.id, youtubeId, playlistId, overrides })
+    return { youtubeId, status: 'queued', songId: created.id }
+  }
+
+  function startBackgroundJsonImport(items, playlistId) {
+    resolvingNamesCount += items.length
+    const queue = [...items]
+    const resolveConcurrency = 3
+
+    const runNext = async () => {
+      while (queue.length > 0) {
+        const entry = queue.shift()
+        try {
+          const query = entry.search || `${entry.overrides.title} ${entry.overrides.album} ${entry.overrides.artist}`.trim()
+          const match = await media.resolveSongNameToYoutube(query)
+          if (match?.id) {
+            await queueYoutubeId(match.id, playlistId, entry.overrides)
+          } else {
+            console.warn(`[bulk-json] No YouTube Music match found for "${query}"`)
+          }
+        } catch (err) {
+          console.warn(`[bulk-json] Failed resolving "${entry.overrides.title}":`, err?.message || err)
+        } finally {
+          resolvingNamesCount = Math.max(0, resolvingNamesCount - 1)
+        }
+      }
+    }
+
+    for (let i = 0; i < Math.min(resolveConcurrency, items.length); i += 1) {
+      runNext().catch(console.error)
+    }
+  }
+
+  function startBackgroundNameResolution(songNames, playlistId) {
+    resolvingNamesCount += songNames.length
+    const queue = [...songNames]
+    const resolveConcurrency = 3
+
+    const runNext = async () => {
+      while (queue.length > 0) {
+        const songName = queue.shift()
+        try {
+          const match = await media.resolveSongNameToYoutube(songName)
+          if (match?.id) {
+            await queueYoutubeId(match.id, playlistId)
+          } else {
+            console.warn(`[bulk-names] No YouTube Music match found for "${songName}"`)
+          }
+        } catch (err) {
+          console.warn(`[bulk-names] Failed resolving "${songName}":`, err?.message || err)
+        } finally {
+          resolvingNamesCount = Math.max(0, resolvingNamesCount - 1)
+        }
+      }
+    }
+
+    for (let i = 0; i < Math.min(resolveConcurrency, songNames.length); i += 1) {
+      runNext().catch(console.error)
+    }
+  }
+
   app.use(helmet({
     contentSecurityPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -148,7 +267,7 @@ export function createApp({ repo, storage, worker, media, config }) {
   app.get('/health', async (_req, res) => {
     try {
       await repo.ping()
-      res.json({ ok: true, storage: storage.mode, worker: worker.stats() })
+      res.json({ ok: true, storage: storage.mode, worker: getExtendedWorkerStats() })
     } catch (err) {
       res.status(503).json({ ok: false, error: err.message })
     }
@@ -257,7 +376,7 @@ export function createApp({ repo, storage, worker, media, config }) {
   app.get('/api/admin/songs', adminGuard, async (_req, res, next) => {
     try {
       const rows = await repo.listAllSongs()
-      res.json({ songs: rows.map(formatSongForClient), worker: worker.stats() })
+      res.json({ songs: rows.map(formatSongForClient), worker: getExtendedWorkerStats() })
     } catch (err) {
       next(err)
     }
@@ -287,6 +406,7 @@ export function createApp({ repo, storage, worker, media, config }) {
         rawTags: info.rawTags || [],
         lookupItunes: media.lookupItunesMetadata?.bind(media),
         extractWithAi: media.extractAiMetadata?.bind(media),
+        forceAi: true,
       })
 
       if (typeof repo.findSongByTitle === 'function' && enriched.title) {
@@ -401,109 +521,141 @@ export function createApp({ repo, storage, worker, media, config }) {
         return res.status(400).json({ error: 'Invalid playlistId.' })
       }
 
-      let detectedUrls = []
+      const text = typeof rawInput === 'string' ? rawInput.trim() : JSON.stringify(rawInput)
 
-      // If it's a YouTube Playlist URL (e.g. contains "list=" and ("youtube" or "youtu.be"))
-      const singleText = typeof rawInput === 'string' ? rawInput.trim() : ''
-      if (singleText && /[?&]list=([a-zA-Z0-9_-]+)/i.test(singleText) && /youtu(\.be|be\.com)/i.test(singleText)) {
-        if (typeof media.fetchYoutubePlaylistEntries === 'function') {
-          const entries = await media.fetchYoutubePlaylistEntries(singleText, 60)
-          detectedUrls = entries.map(e => e.url)
+      // ==========================================
+      // 1. STRUCTURED JSON ARRAY (Priority)
+      // ==========================================
+      if (text.startsWith('[') && text.endsWith(']')) {
+        let items = []
+        try {
+          items = JSON.parse(text)
+        } catch (e) {
+          return res.status(400).json({ error: 'Invalid JSON array: ' + e.message })
         }
-      }
 
-      if (!detectedUrls.length) {
-        // Parse list of URLs from array or multiline string
-        const lines = Array.isArray(rawInput)
-          ? rawInput
-          : String(rawInput || '').split(/[\r\n,]+/)
+        if (!Array.isArray(items) || items.length === 0) {
+          return res.status(400).json({ error: 'JSON array is empty.' })
+        }
 
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-          const ytId = extractYoutubeId(trimmed)
-          if (ytId) {
-            detectedUrls.push(canonicalYoutubeUrl(ytId))
+        const results = { total: items.length, queued: 0, skippedDuplicates: 0, songs: [] }
+
+        for (const item of items) {
+          if (!item || typeof item !== 'object') continue
+
+          const rawUrl = item.url || ''
+          const ytId = extractYoutubeId(rawUrl)
+          if (!ytId) {
+            console.warn('[bulk-json] Skipped item without valid YouTube URL:', item.title)
+            continue
           }
+
+          const overrides = {
+            title: String(item.title || '').trim().slice(0, 200),
+            artist: String(item.artist || '').trim().slice(0, 200),
+            album: String(item.album || '').trim().slice(0, 140),
+            genre: String(item.genre || '').trim().slice(0, 80),
+            mood: String(item.mood || '').trim().slice(0, 80),
+            language: String(item.language || '').trim().slice(0, 60),
+            tags: Array.isArray(item.tags) ? item.tags : [],
+          }
+
+          // Check duplicate by title or youtube_id
+          const existing = await repo.findSongByYoutubeId(ytId)
+          if (existing && existing.status === 'READY') {
+            results.skippedDuplicates++
+            results.songs.push({ title: existing.title, status: 'duplicate' })
+            continue
+          }
+
+          const created = existing && existing.status === 'FAILED'
+            ? await repo.updateSong(existing.id, { status: 'PROCESSING', error_message: null })
+            : await repo.createSong({
+                source_type: 'youtube',
+                youtube_id: ytId,
+                title: overrides.title || `Importing ${ytId}...`,
+                artist: overrides.artist || 'Processing...',
+                genre: overrides.genre,
+                mood: overrides.mood,
+                language: overrides.language,
+                album: overrides.album,
+                tags: overrides.tags,
+                duration_seconds: 0,
+                audio_url: '',
+                status: 'PROCESSING',
+              })
+
+          worker.enqueue({ songId: created.id, youtubeId: ytId, playlistId, overrides })
+          results.queued++
+          results.songs.push({ title: overrides.title, status: 'queued', songId: created.id })
         }
+
+        return res.status(202).json(results)
+      }
+      // 1B. Official YouTube Music Album / Playlist URL (music.youtube.com/playlist?list=... or /browse/...)
+      const isPlaylistOrAlbumUrl =
+        !text.includes('\n') &&
+        /youtu(\.be|be\.com)/i.test(text) &&
+        (/[?&]list=([a-zA-Z0-9_-]+)/i.test(text) || /music\.youtube\.com\/browse\//i.test(text))
+
+      if (isPlaylistOrAlbumUrl && typeof media.fetchYoutubePlaylistEntries === 'function') {
+        const entries = await media.fetchYoutubePlaylistEntries(text, 100)
+        const results = { total: entries.length, queued: 0, skippedDuplicates: 0, songs: [] }
+        for (const entry of entries) {
+          const ytId = extractYoutubeId(entry.url)
+          if (!ytId) continue
+          const qRes = await queueYoutubeId(ytId, playlistId, null)
+          if (qRes.status === 'duplicate') results.skippedDuplicates++
+          else if (qRes.status === 'queued' || qRes.status === 'retried') results.queued++
+          results.songs.push(qRes)
+        }
+        return res.status(202).json(results)
       }
 
-      // Deduplicate within the input list
+      // ==========================================
+      // 2. PLAIN TEXT URLS (One per line)
+      // ==========================================
+      const lines = text.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean)
+      const detectedUrls = []
+
+      for (const line of lines) {
+        // Skip JSON syntax accidentally pasted without brackets
+        if (line.startsWith('{') || line.startsWith('}') || line.includes('"tags":') || line.includes('"genre":')) {
+          continue
+        }
+        const ytId = extractYoutubeId(line)
+        if (ytId) detectedUrls.push(canonicalYoutubeUrl(ytId))
+      }
+
       const uniqueUrls = [...new Set(detectedUrls)]
       if (!uniqueUrls.length) {
-        return res.status(400).json({ error: 'No valid YouTube video or playlist URLs found.' })
+        return res.status(400).json({ error: 'No valid YouTube URLs found. Make sure JSON array starts with [ and ends with ].' })
       }
 
-      const results = {
-        total: uniqueUrls.length,
-        queued: 0,
-        skippedDuplicates: 0,
-        songs: [],
-      }
-
+      const results = { total: uniqueUrls.length, queued: 0, skippedDuplicates: 0, songs: [] }
       for (const url of uniqueUrls) {
-        const youtubeId = extractYoutubeId(url)
-        if (!youtubeId) continue
-
-        const existing = await repo.findSongByYoutubeId(youtubeId)
-        if (existing) {
-          if (existing.status === 'READY') {
-            if (playlistId) {
-              await repo.addSongToPlaylist(playlistId, existing.id).catch(() => {})
-            }
-            results.skippedDuplicates++
-            results.songs.push({
-              youtubeId,
-              status: 'duplicate',
-              title: existing.title,
-              songId: existing.id,
-            })
-            continue
-          } else if (existing.status === 'FAILED') {
-            await repo.updateSong(existing.id, {
-              status: 'PROCESSING',
-              error_message: null,
-            })
-            worker.enqueue({ songId: existing.id, youtubeId, playlistId, overrides: null })
-            results.queued++
-            results.songs.push({
-              youtubeId,
-              status: 'retried',
-              songId: existing.id,
-            })
-            continue
-          } else if (existing.status === 'PROCESSING') {
-            results.songs.push({
-              youtubeId,
-              status: 'processing',
-              songId: existing.id,
-            })
-            continue
-          }
+        const ytId = extractYoutubeId(url)
+        const existing = await repo.findSongByYoutubeId(ytId)
+        if (existing && existing.status === 'READY') {
+          results.skippedDuplicates++
+          continue
         }
-
         const created = await repo.createSong({
           source_type: 'youtube',
-          youtube_id: youtubeId,
-          title: `Importing ${youtubeId}...`,
+          youtube_id: ytId,
+          title: `Importing ${ytId}...`,
           artist: 'Processing...',
-          genre: 'Other',
-          mood: 'Other',
-          language: 'Other',
+          genre: '',
+          mood: '',
+          language: '',
           album: '',
           tags: [],
           duration_seconds: 0,
           audio_url: '',
           status: 'PROCESSING',
         })
-
-        worker.enqueue({ songId: created.id, youtubeId, playlistId, overrides: null })
+        worker.enqueue({ songId: created.id, youtubeId: ytId, playlistId, overrides: null })
         results.queued++
-        results.songs.push({
-          youtubeId,
-          status: 'queued',
-          songId: created.id,
-        })
       }
 
       res.status(202).json(results)
@@ -610,44 +762,15 @@ export function createApp({ repo, storage, worker, media, config }) {
           continue
         }
 
-        const existing = await repo.findSongByYoutubeId(youtubeId)
-        if (existing) {
-          if (existing.status === 'READY') {
-            if (playlistId) await repo.addSongToPlaylist(playlistId, existing.id).catch(() => {})
-            results.skippedDuplicates++
-            results.songs.push({ youtubeId, status: 'duplicate', title: existing.title, songId: existing.id })
-            continue
-          }
-          if (existing.status === 'FAILED') {
-            await repo.updateSong(existing.id, { status: 'PROCESSING', error_message: null })
-            worker.enqueue({ songId: existing.id, youtubeId, playlistId, overrides: null })
-            if (titleKey) seenBatchTitleKeys.add(titleKey)
-            results.queued++
-            results.songs.push({ youtubeId, status: 'requeued', songId: existing.id })
-            continue
-          }
+        const queuedItem = await queueYoutubeId(youtubeId, playlistId)
+        if (queuedItem.status === 'duplicate' || queuedItem.status === 'processing') {
           results.skippedDuplicates++
-          results.songs.push({ youtubeId, status: 'processing', songId: existing.id })
-          continue
+          results.songs.push(queuedItem)
+        } else {
+          if (titleKey) seenBatchTitleKeys.add(titleKey)
+          results.queued++
+          results.songs.push(queuedItem)
         }
-
-        if (titleKey) seenBatchTitleKeys.add(titleKey)
-        const created = await repo.createSong({
-          source_type: 'youtube',
-          youtube_id: youtubeId,
-          title: `Importing ${youtubeId}...`,
-          artist: 'Soultrack',
-          genre: null,
-          mood: null,
-          language: null,
-          tags: [],
-          duration_seconds: 0,
-          audio_url: '',
-          status: 'PROCESSING',
-        })
-        worker.enqueue({ songId: created.id, youtubeId, playlistId, overrides: null })
-        results.queued++
-        results.songs.push({ youtubeId, status: 'queued', songId: created.id })
       }
 
       res.status(202).json(results)
@@ -691,7 +814,7 @@ export function createApp({ repo, storage, worker, media, config }) {
         const fallbackTitle = embeddedMeta.title || (audioFile
           ? cleanTitleFromFilename(audioFile.originalname)
           : 'Untitled Track')
-        let title = String(req.body?.title || '').trim() || fallbackTitle
+        const title = String(req.body?.title || '').trim() || fallbackTitle
         if (typeof repo.findSongByTitle === 'function') {
           const dupTitle = await repo.findSongByTitle(title)
           if (dupTitle) {
@@ -703,25 +826,14 @@ export function createApp({ repo, storage, worker, media, config }) {
           }
         }
         let artist = String(req.body?.artist || '').trim() || embeddedMeta.artist || ''
-        let album = String(req.body?.album || '').trim() || embeddedMeta.album || ''
-        let genre = String(req.body?.genre || '').trim() || embeddedMeta.genre || ''
-        let mood = String(req.body?.mood || '').trim()
-        let language = String(req.body?.language || '').trim() || embeddedMeta.language || ''
+        const album = String(req.body?.album || '').trim() || embeddedMeta.album || ''
+        const genre = String(req.body?.genre || '').trim() || embeddedMeta.genre || ''
+        const mood = String(req.body?.mood || '').trim()
+        const language = String(req.body?.language || '').trim() || embeddedMeta.language || ''
         let thumbnailUrl = String(req.body?.thumbnailUrl || '').trim() || null
         let durationSeconds = Math.max(0, Math.round(Number(req.body?.durationSeconds) || embeddedMeta.durationSeconds || 0))
 
-        if (!artist || !thumbnailUrl || !genre || !album) {
-          const meta = await media.lookupItunesMetadata(title)
-          if (meta) {
-            if (!artist && meta.artist) artist = meta.artist
-            if (!thumbnailUrl && meta.artworkUrl) thumbnailUrl = meta.artworkUrl
-            if (!album && meta.album) album = meta.album
-            if (!genre && meta.genre) genre = meta.genre
-          }
-        }
-        if (!artist) artist = 'Unknown Artist'
-
-        const inferred = inferSongMetadata({
+        const enriched = await enrichSongWithMetadata({
           title,
           artist,
           album,
@@ -729,7 +841,12 @@ export function createApp({ repo, storage, worker, media, config }) {
           mood,
           language,
           rawTags: req.body?.tags,
+          lookupItunes: media.lookupItunesMetadata?.bind(media),
+          extractWithAi: media.extractAiMetadata?.bind(media),
         })
+
+        if (!artist) artist = enriched.artist || 'Unknown Artist'
+        if (!thumbnailUrl && enriched.artworkUrl) thumbnailUrl = enriched.artworkUrl
 
         let audioUrl = directUrl
         let audioKey = null
@@ -762,14 +879,14 @@ export function createApp({ repo, storage, worker, media, config }) {
 
         const created = await repo.createSong({
           source_type: sourceType,
-          title: title.slice(0, 200),
-          artist: (inferred.artist || artist).slice(0, 200),
+          title: (enriched.title || title).slice(0, 200),
+          artist: (enriched.artist || artist).slice(0, 200),
           duration_seconds: durationSeconds,
-          genre: inferred.genre,
-          mood: inferred.mood,
-          language: inferred.language,
-          album: inferred.album,
-          tags: inferred.tags,
+          genre: enriched.genre,
+          mood: enriched.mood,
+          language: enriched.language,
+          album: enriched.album,
+          tags: enriched.tags,
           audio_url: audioUrl,
           audio_key: audioKey,
           thumbnail_url: thumbnailUrl,
@@ -827,6 +944,8 @@ export function createApp({ repo, storage, worker, media, config }) {
   app.post('/api/admin/songs/enrich', adminGuard, async (req, res, next) => {
     try {
       const songId = req.body?.songId ? String(req.body.songId) : null
+      const forceAi = req.body?.force !== false
+      const runAsync = Boolean(req.body?.async)
       const lookupItunes = media.lookupItunesMetadata?.bind(media)
       const extractWithAi = media.extractAiMetadata?.bind(media)
 
@@ -845,6 +964,7 @@ export function createApp({ repo, storage, worker, media, config }) {
           rawTags: req.body?.tags ?? existing.tags ?? [],
           lookupItunes,
           extractWithAi,
+          forceAi,
         })
 
         if (req.body?.previewOnly) {
@@ -868,9 +988,9 @@ export function createApp({ repo, storage, worker, media, config }) {
       }
 
       const allSongs = await repo.listAllSongs()
-      let updatedCount = 0
-      for (const row of allSongs) {
-        if (row.status !== 'READY') continue
+      const readySongs = allSongs.filter(row => row.status === 'READY')
+
+      const enrichOne = async row => {
         const enriched = await enrichSongWithMetadata({
           title: row.title,
           artist: row.artist,
@@ -881,6 +1001,7 @@ export function createApp({ repo, storage, worker, media, config }) {
           rawTags: row.tags || [],
           lookupItunes,
           extractWithAi,
+          forceAi,
         })
         const canRename = enriched.title && (
           typeof repo.findSongByTitle !== 'function' ||
@@ -895,6 +1016,36 @@ export function createApp({ repo, storage, worker, media, config }) {
           album: enriched.album,
           tags: enriched.tags,
         })
+      }
+
+      if (runAsync) {
+        if (enrichingCount > 0) {
+          return res.status(202).json({ started: true, total: enrichingCount, alreadyRunning: true })
+        }
+        enrichingCount = readySongs.length
+        const queue = [...readySongs]
+        const workerCount = Math.min(2, queue.length)
+        const pumpEnrich = async () => {
+          while (queue.length > 0) {
+            const row = queue.shift()
+            try {
+              await enrichOne(row)
+            } catch (err) {
+              console.warn(`[enrich] Failed for "${row.title}":`, err?.message || err)
+            } finally {
+              enrichingCount = Math.max(0, enrichingCount - 1)
+            }
+          }
+        }
+        for (let i = 0; i < workerCount; i += 1) {
+          pumpEnrich().catch(console.error)
+        }
+        return res.status(202).json({ started: true, total: readySongs.length })
+      }
+
+      let updatedCount = 0
+      for (const row of readySongs) {
+        await enrichOne(row)
         updatedCount += 1
       }
       res.json({ updatedCount })

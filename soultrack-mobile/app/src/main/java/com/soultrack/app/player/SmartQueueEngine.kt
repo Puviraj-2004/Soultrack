@@ -2,7 +2,6 @@ package com.soultrack.app.player
 
 import com.soultrack.app.data.SongDto
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.random.Random
 
 internal enum class MusicStyleGroup(val keywords: Set<String>) {
@@ -10,7 +9,7 @@ internal enum class MusicStyleGroup(val keywords: Set<String>) {
     REMIX_CLUB(setOf("remix", "mashup", "club", "edm", "house", "techno", "trance", "dubstep", "bass", "boosted", "phonk")),
     ACOUSTIC_LIVE(setOf("acoustic", "unplugged", "live", "session", "concert", "cover", "piano", "guitar", "violin", "flute")),
     INSTRUMENTAL_BGM(setOf("instrumental", "bgm", "theme", "ost", "score", "soundtrack", "karaoke", "beat", "beats", "synth")),
-    ROMANTIC_MELODY(setOf("love", "romantic", "melody", "heart", "kadhal", "ishq", "pyaar", "mohabbat", "soul", "valentine", "vellake")),
+    ROMANTIC_MELODY(setOf("love", "romantic", "melody", "heart", "kadhal", "ishq", "pyaar", "mohabbat", "soul", "valentine")),
     SAD_EMOTIONAL(setOf("sad", "pain", "broken", "alone", "tears", "cry", "hurt", "lonely", "heartbreak")),
     MASS_ENERGETIC(setOf("mass", "kuthu", "party", "dance", "workout", "gym", "hype", "trap", "rap", "hiphop", "swag", "fire", "rage")),
     DEVOTIONAL_CLASSICAL(setOf("devotional", "bhakti", "mantra", "sloka", "classical", "carnatic", "sufi", "qawwali", "prayer")),
@@ -23,10 +22,10 @@ internal data class SongProfile(
     val artists: Set<String>,
     val styles: Set<MusicStyleGroup>,
     val titleKeywords: Set<String>,
-    val genre: String,
-    val mood: String,
     val language: String,
     val album: String,
+    val eras: Set<String>,
+    val playlistIds: Set<String>,
     val normalizedTags: Set<String>
 )
 
@@ -42,15 +41,16 @@ internal data class ManagedQueueState(
 }
 
 /**
- * Builds YouTube Music / Spotify style related-song mixes and manages ordered user priority queues
- * (`Play Next` and `Add to Queue`) cleanly without hidden player shuffle desync.
+ * Spotify / YouTube Music style Smart Queue Engine using 100% factual metadata:
+ * Artist/Composer + Playlist Co-Membership + Language + Era/Decade + Album (Zero Genre/Mood dependency).
  */
 internal object SmartQueueEngine {
     private val artistSplitRegex = Regex("""(?i)\s*(?:,|&|/|;|\+|\||×|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b|\bx\b)\s*""")
     private val titleFeatRegex = Regex("""(?i)(?:\(|\[|\b)(?:ft\.?|feat\.?|featuring)\s+([^)\]|-]+)""")
     private val noiseArtistWords = Regex("""(?i)\b(topic|official|music|vevo|records|channel|audio)\b""")
     private val nonWordRegex = Regex("""[^\p{L}\p{N}]+""")
-    private val unknownArtistLabels = setOf("", "unknown", "unknown artist", "various", "various artists")
+    private val eraTagRegex = Regex("""(?i)\b(19[6-9]0s|20[0-2]0s|[6-9]0s)\b""")
+    private val unknownArtistLabels = setOf("", "unknown", "unknown artist", "various", "various artists", "traditional")
     private val titleStopwords = setOf(
         "the", "and", "for", "with", "from", "this", "that", "your", "song", "songs",
         "full", "video", "audio", "official", "lyric", "lyrics", "lyrical", "music",
@@ -76,16 +76,20 @@ internal object SmartQueueEngine {
         val titleTokens = tokenizeTitleAndArtist(song.title)
             .filterTo(LinkedHashSet()) { it.length >= 3 && it !in titleStopwords }
 
+        val eras = eraTagRegex.findAll(combinedMetaText)
+            .map { it.value.lowercase() }
+            .toCollection(LinkedHashSet())
+
         return SongProfile(
             song = song,
             primaryArtist = primaryArtist,
             artists = normalizedArtists,
             styles = styles,
             titleKeywords = titleTokens,
-            genre = song.genre.trim().lowercase(),
-            mood = song.mood.trim().lowercase(),
             language = song.language.trim().lowercase(),
             album = song.album.trim().lowercase(),
+            eras = eras,
+            playlistIds = song.playlistIds.filter { it.isNotBlank() }.toSet(),
             normalizedTags = song.tags.map { it.trim().lowercase() }.filter { it.length >= 2 }.toSet()
         )
     }
@@ -114,61 +118,61 @@ internal object SmartQueueEngine {
     }
 
     /**
-     * Scores how closely [candidate] relates to [seed] using balanced user-specified weights:
+     * Scores how closely [candidate] relates to [seed] using factual, reliable signals:
+     * - Same Artist / Composer / Co-Artist: 35 points
+     * - Shared Playlist Co-Membership: 30 points
      * - Same Language: 25 points
-     * - Same Genre: 30 points
-     * - Same Mood: 30 points
-     * - Shared Tags & Style: 25 points
-     * - Same Artist: 15 points
+     * - Same Era / Decade (90s, 2000s, 2010s, 2020s): 25 points
+     * - Same Album / Movie: 10 points
+     * - Shared Style / Title Keywords (lofi, acoustic, remix, etc.): up to 12 points
      */
     fun scoreSimilarity(seed: SongProfile, candidate: SongProfile): Double {
         if (seed.song.id == candidate.song.id) return 0.0
         var score = 0.0
 
-        // 1. Same Language: 25 points
-        if (seed.language.isNotEmpty() && seed.language.equals(candidate.language, ignoreCase = true)) {
-            score += 25.0
-        }
-
-        // 2. Same Genre: 30 points
-        if (seed.genre.isNotEmpty() && seed.genre.equals(candidate.genre, ignoreCase = true)) {
-            score += 30.0
-        }
-
-        // 3. Same Mood: 30 points
-        if (seed.mood.isNotEmpty() && seed.mood.equals(candidate.mood, ignoreCase = true)) {
-            score += 30.0
-        }
-
-        // 4. Shared Tags & Style: 25 points
-        val sharedTags = seed.normalizedTags.intersect(candidate.normalizedTags).size
-        val sharedStyles = seed.styles.intersect(candidate.styles).size
-        val sharedKeywords = seed.titleKeywords.intersect(candidate.titleKeywords).size
-        val tagAndStyleSignal = (sharedTags * 12.0) + (sharedStyles * 25.0) + (sharedKeywords * 10.0)
-        if (tagAndStyleSignal > 0) {
-            score += tagAndStyleSignal.coerceAtMost(25.0)
-        }
-
-        // 5. Same Artist: 15 points
+        // 1. Same Artist / Composer / Co-Artist: 35 points
         if (seed.primaryArtist.isNotEmpty() &&
             seed.primaryArtist !in unknownArtistLabels &&
             seed.primaryArtist.equals(candidate.primaryArtist, ignoreCase = true)
         ) {
-            score += 15.0
+            score += 35.0
         } else if (seed.artists.isNotEmpty() && seed.artists.any { it in candidate.artists }) {
-            score += 15.0
+            score += 35.0
         } else if (sharesArtistSurnameOrAlias(seed.artists, candidate.artists)) {
+            score += 15.0
+        }
+
+        // 2. Shared Playlist Co-Membership (Collaborative vibe): 30 points
+        if (seed.playlistIds.isNotEmpty() && seed.playlistIds.any { it in candidate.playlistIds }) {
+            score += 30.0
+        }
+
+        // 3. Same Language: 25 points
+        if (seed.language.isNotEmpty() && seed.language.equals(candidate.language, ignoreCase = true)) {
+            score += 25.0
+        }
+
+        // 4. Same Era / Decade: 25 points
+        if (seed.eras.isNotEmpty() && seed.eras.any { it in candidate.eras }) {
+            score += 25.0
+        }
+
+        // 5. Same Album / Movie: 10 points
+        if (seed.album.length >= 2 && seed.album.equals(candidate.album, ignoreCase = true)) {
             score += 10.0
+        }
+
+        // 6. Optional Style / Title Keywords bonus: up to 12 points
+        val sharedStyles = seed.styles.intersect(candidate.styles).size
+        val sharedKeywords = seed.titleKeywords.intersect(candidate.titleKeywords).size
+        val styleSignal = (sharedStyles * 12.0) + (sharedKeywords * 6.0)
+        if (styleSignal > 0.0) {
+            score += styleSignal.coerceAtMost(12.0)
         }
 
         return score
     }
 
-    /**
-     * Places [seed] at index 0 and orders all remaining playable songs from [pool] as a dynamic,
-     * weighted-randomized mix favoring related artists, music styles, and smooth transitions while
-     * breaking up repetitive back-to-back artist streaks.
-     */
     fun buildRelatedQueue(
         seed: SongDto,
         pool: List<SongDto>,
@@ -200,7 +204,6 @@ internal object SmartQueueEngine {
     ): List<SongDto> {
         if (validCandidates.isEmpty()) return emptyList()
         val seedProfile = extractProfile(seed)
-        // Pre-shuffle candidates with the random source so there is zero initial list-order bias
         val remaining = validCandidates.shuffled(random).map(::extractProfile).toMutableList()
         val ordered = ArrayList<SongDto>(validCandidates.size)
 
@@ -220,10 +223,8 @@ internal object SmartQueueEngine {
                     prev = prevProfile,
                     prevPrevArtist = prevPrevArtist
                 )
-                // Balanced random jitter:
-                // Shuffles matching tracks dynamically every time according to user-configured points
                 val jitter = if (seedAffinity > 0.0) {
-                    random.nextDouble(0.0, 30.0)
+                    random.nextDouble(0.0, 18.0)
                 } else {
                     random.nextDouble(0.0, 2.0)
                 }
@@ -254,16 +255,12 @@ internal object SmartQueueEngine {
         val sameAsPrev = candArtist == prev.primaryArtist
         val sameAsPrevPrev = candArtist == prevPrevArtist
         return when {
-            sameAsPrev && sameAsPrevPrev -> 24.0
-            sameAsPrev -> 12.0
+            sameAsPrev && sameAsPrevPrev -> 30.0
+            sameAsPrev -> 16.0
             else -> 0.0
         }
     }
 
-    /**
-     * Rotates [playlist] so [seed] starts at index 0 and all subsequent/earlier tracks remain playable
-     * in playlist order (`hasNext` stays active even when tapping the last song in a playlist).
-     */
     fun rotateFromSong(seed: SongDto, playlist: List<SongDto>): List<SongDto> {
         val valid = playlist.filter { it.audioUrl.isNotBlank() }.distinctBy { it.id }
         if (valid.isEmpty()) return if (seed.audioUrl.isNotBlank()) listOf(seed) else emptyList()
@@ -273,9 +270,6 @@ internal object SmartQueueEngine {
         return valid.subList(idx, valid.size) + valid.subList(0, idx)
     }
 
-    /**
-     * Builds a fresh shuffled queue starting from a randomly picked seed song in [pool].
-     */
     fun buildShuffledQueue(pool: List<SongDto>, random: Random = Random.Default): List<SongDto> {
         val valid = pool.filter { it.audioUrl.isNotBlank() }.distinctBy { it.id }
         if (valid.isEmpty()) return emptyList()
@@ -283,10 +277,6 @@ internal object SmartQueueEngine {
         return buildRelatedQueue(seed, valid, random)
     }
 
-    /**
-     * Inserts [song] immediately after the currently playing song (`currentIndex + 1`) and expands
-     * the priority queue boundary cleanly.
-     */
     fun insertPlayNext(state: ManagedQueueState, song: SongDto): Pair<ManagedQueueState, Int> {
         if (state.songs.isEmpty()) {
             return ManagedQueueState(songs = listOf(song), currentIndex = 0, priorityEndIndex = 0) to 0
@@ -302,10 +292,6 @@ internal object SmartQueueEngine {
         ) to insertIndex
     }
 
-    /**
-     * Appends [song] to the end of the user's Up-Next priority window (ahead of auto-mix / playlist
-     * tail tracks) so queued tracks play right after any earlier `Play Next` / `Add to Queue` picks.
-     */
     fun enqueueToUserQueue(state: ManagedQueueState, song: SongDto): Pair<ManagedQueueState, Int> {
         if (state.songs.isEmpty()) {
             return ManagedQueueState(songs = listOf(song), currentIndex = 0, priorityEndIndex = 0) to 0
@@ -345,11 +331,6 @@ internal object SmartQueueEngine {
         )
     }
 
-    /**
-     * Returns only the newly mixed upcoming tracks after [lockedEnd] (`max(currentIndex, priorityEndIndex)`)
-     * so callers can swap ExoPlayer's tail seamlessly without interrupting the active track or
-     * erasing `Play Next` / `Add to Queue` selections.
-     */
     fun reshuffleTail(
         state: ManagedQueueState,
         random: Random = Random.Default

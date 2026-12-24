@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +52,7 @@ internal data class ComputedLibraryProjection(
 
 internal object CatalogProjection {
     const val MAX_DISPLAY_SONGS = 10
+    const val MAX_SEARCH_DISPLAY_SONGS = Int.MAX_VALUE
     const val MAX_QUICK_PICK_SONGS = 9
     private const val MAX_SPEED_DIAL_SONGS = 27
     private const val SPEED_DIAL_PAGE_SIZE = 9
@@ -65,37 +65,65 @@ internal object CatalogProjection {
         selectedHomeFilter: String,
         searchQuery: String,
         selectedSearchTag: String,
-        quickPickSeed: Long = 0L
+        quickPickSeed: Long = 0L,
+        searchLimit: Int = MAX_DISPLAY_SONGS
     ): ComputedLibraryProjection {
         val byId = songs.associateBy { it.id }
         val likedSet = likedIds.toSet()
         val likedList = likedIds.mapNotNull { byId[it] }
         val historyList = historyIds.mapNotNull { byId[it] }
 
-        val mostPlayed = songs
-            .sortedWith(compareByDescending<SongDto> { it.playCount }.thenByDescending { it.createdAt })
-            .take(MAX_SPEED_DIAL_SONGS)
+        val mostPlayed = if (quickPickSeed != 0L && songs.size > 1) {
+            val played = songs.filter { it.playCount > 0 }.shuffled(Random(quickPickSeed + 3))
+            val unplayed = songs.filter { it.playCount == 0 }.shuffled(Random(quickPickSeed + 7))
+            val mix = (played.take(9) + unplayed).distinctBy { it.id }.take(MAX_SPEED_DIAL_SONGS)
+            mix.shuffled(Random(quickPickSeed + 11))
+        } else {
+            songs
+                .sortedWith(compareByDescending<SongDto> { it.playCount }.thenByDescending { it.createdAt })
+                .take(MAX_SPEED_DIAL_SONGS)
+        }
         val pages = mostPlayed.chunked(SPEED_DIAL_PAGE_SIZE)
 
-        val tagCounts = linkedMapOf<String, Int>()
+        val artistSplitRegex = Regex("""\s*(?:,|&|/|;)\s*""")
+        val ignoreArtists = setOf("", "unknown", "unknown artist", "traditional", "various")
+        val eraSet = setOf("2020s", "2010s", "2000s", "90s", "80s")
+
+        val artistCounts = linkedMapOf<String, Int>()
+        val langCounts = linkedMapOf<String, Int>()
+        val eraCounts = linkedMapOf<String, Int>()
+
         songs.forEach { song ->
-            listOf(song.genre, song.mood, song.language)
+            song.artist.split(artistSplitRegex)
                 .map { it.trim() }
-                .filter { it.isNotEmpty() }
+                .filter { it.length >= 3 && it.lowercase() !in ignoreArtists }
+                .distinctBy { it.lowercase() }
+                .forEach { artist ->
+                    artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+                }
+            val lang = song.language.trim()
+            if (lang.isNotEmpty()) {
+                langCounts[lang] = (langCounts[lang] ?: 0) + 1
+            }
+            song.tags.map { it.trim().lowercase() }
+                .filter { it in eraSet }
                 .distinct()
-                .forEach { tag ->
-                    tagCounts[tag] = (tagCounts[tag] ?: 0) + 1
+                .forEach { era ->
+                    eraCounts[era] = (eraCounts[era] ?: 0) + 1
                 }
         }
-        val dynamicTags = tagCounts.entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(8)
+
+        val topArtists = artistCounts.entries.sortedByDescending { it.value }.map { it.key }.take(6)
+        val topLanguages = langCounts.entries.sortedByDescending { it.value }.map { it.key }.take(4)
+        val topEras = eraCounts.entries.sortedByDescending { it.value }.map { it.key }.take(4)
+
         val filterTags = buildList {
             add("All")
             if (likedList.isNotEmpty()) add("Liked")
-            addAll(dynamicTags)
-        }
+            addAll(topArtists)
+            addAll(topLanguages)
+            addAll(topEras)
+        }.distinct()
 
         val homeMatches = filterByTag(songs, likedSet, selectedHomeFilter)
         val orderedHomeMatches = if (quickPickSeed != 0L && homeMatches.size > 1) {
@@ -132,7 +160,7 @@ internal object CatalogProjection {
             homeFilteredSongs = quickPicksCapped,
             quickPickPages = quickPickPages,
             homeTotalMatchingCount = homeMatches.size,
-            searchResults = searchMatches.take(MAX_DISPLAY_SONGS),
+            searchResults = searchMatches.take(searchLimit.coerceAtLeast(1)),
             searchTotalMatchingCount = searchMatches.size
         )
     }
@@ -146,11 +174,14 @@ internal object CatalogProjection {
         if (tag.equals("Charts", ignoreCase = true)) {
             return songs.sortedWith(compareByDescending<SongDto> { it.playCount }.thenByDescending { it.createdAt })
         }
+        val artistSplitRegex = Regex("""\s*(?:,|&|/|;)\s*""")
         return songs.filter { s ->
-            s.genre.equals(tag, ignoreCase = true) ||
-                s.mood.equals(tag, ignoreCase = true) ||
-                s.language.equals(tag, ignoreCase = true) ||
-                s.tags.any { it.equals(tag, ignoreCase = true) }
+            s.language.equals(tag, ignoreCase = true) ||
+                s.album.equals(tag, ignoreCase = true) ||
+                s.artist.split(artistSplitRegex).any { it.trim().equals(tag, ignoreCase = true) } ||
+                s.tags.any { it.equals(tag, ignoreCase = true) } ||
+                s.genre.equals(tag, ignoreCase = true) ||
+                s.mood.equals(tag, ignoreCase = true)
         }
     }
 }
@@ -243,16 +274,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshLibrary()
             checkForUpdates(silent = true)
             updateCacheSize()
-            startPeriodicSync()
-        }
-    }
-
-    private fun startPeriodicSync() {
-        viewModelScope.launch {
-            while (true) {
-                delay(35_000L)
-                refreshLibraryIfStale(minIntervalMs = 30_000L)
-            }
         }
     }
 
@@ -292,7 +313,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         selectedHomeFilter = inputs.homeFilter,
                         searchQuery = inputs.query,
                         selectedSearchTag = inputs.searchTag,
-                        quickPickSeed = inputs.quickPickSeed
+                        quickPickSeed = inputs.quickPickSeed,
+                        searchLimit = CatalogProjection.MAX_SEARCH_DISPLAY_SONGS
                     )
                 }
                 val validHomeFilter = if (inputs.homeFilter in computed.filterTags) inputs.homeFilter else "All"
@@ -401,7 +423,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshLibraryIfStale(minIntervalMs: Long = 5_000L) {
+    fun refreshLibraryIfStale(minIntervalMs: Long = 3_000L) {
         if (refreshJob?.isActive == true) return
         val elapsed = System.currentTimeMillis() - lastSyncAtMs
         if (lastSyncAtMs == 0L || elapsed >= minIntervalMs) {

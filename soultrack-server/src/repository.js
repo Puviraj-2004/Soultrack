@@ -6,7 +6,7 @@ export function createPgRepository(pool) {
       await pool.query('SELECT 1')
     },
 
-    async listReadySongs({ q = '', limit, offset = 0 } = {}) {
+  async listReadySongs({ q = '', limit, offset = 0 } = {}) {
       const parsedLimit = Number(limit)
       const hasLimit = Number.isFinite(parsedLimit) && parsedLimit > 0
       const safeLimit = hasLimit ? Math.min(Math.max(Math.floor(parsedLimit), 1), 5000) : null
@@ -24,15 +24,21 @@ export function createPgRepository(pool) {
           limitClause = 'OFFSET $2'
         }
         const { rows } = await pool.query(
-          `SELECT id, source_type, youtube_id, title, artist, duration_seconds, audio_url, thumbnail_url, status,
-                  genre, mood, language, album, tags, play_count, last_played_at, created_at
-           FROM songs
-           WHERE status = 'READY'
+          `SELECT s.id, s.source_type, s.youtube_id, s.title, s.artist, s.duration_seconds, s.audio_url, s.thumbnail_url, s.status,
+                  s.genre, s.mood, s.language, s.album, s.tags, s.play_count, s.last_played_at, s.created_at,
+                  COALESCE(
+                    ARRAY_AGG(ps.playlist_id) FILTER (WHERE ps.playlist_id IS NOT NULL),
+                    '{}'
+                  ) AS playlist_ids
+           FROM songs s
+           LEFT JOIN playlist_songs ps ON ps.song_id = s.id
+           WHERE s.status = 'READY'
              AND (
-               title ILIKE $1 OR artist ILIKE $1 OR genre ILIKE $1 OR mood ILIKE $1
-               OR language ILIKE $1 OR album ILIKE $1 OR array_to_string(tags, ' ') ILIKE $1
+               s.title ILIKE $1 OR s.artist ILIKE $1 OR s.genre ILIKE $1 OR s.mood ILIKE $1
+               OR s.language ILIKE $1 OR s.album ILIKE $1 OR array_to_string(s.tags, ' ') ILIKE $1
              )
-           ORDER BY created_at DESC, title ASC
+           GROUP BY s.id
+           ORDER BY s.created_at DESC, s.title ASC
            ${limitClause}`,
           params
         )
@@ -49,11 +55,17 @@ export function createPgRepository(pool) {
         limitClause = 'OFFSET $1'
       }
       const { rows } = await pool.query(
-        `SELECT id, source_type, youtube_id, title, artist, duration_seconds, audio_url, thumbnail_url, status,
-                genre, mood, language, album, tags, play_count, last_played_at, created_at
-         FROM songs
-         WHERE status = 'READY'
-         ORDER BY created_at DESC, title ASC
+        `SELECT s.id, s.source_type, s.youtube_id, s.title, s.artist, s.duration_seconds, s.audio_url, s.thumbnail_url, s.status,
+                s.genre, s.mood, s.language, s.album, s.tags, s.play_count, s.last_played_at, s.created_at,
+                COALESCE(
+                  ARRAY_AGG(ps.playlist_id) FILTER (WHERE ps.playlist_id IS NOT NULL),
+                  '{}'
+                ) AS playlist_ids
+         FROM songs s
+         LEFT JOIN playlist_songs ps ON ps.song_id = s.id
+         WHERE s.status = 'READY'
+         GROUP BY s.id
+         ORDER BY s.created_at DESC, s.title ASC
          ${limitClause}`,
         params
       )

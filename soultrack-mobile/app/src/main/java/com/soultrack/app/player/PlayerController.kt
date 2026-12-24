@@ -150,7 +150,9 @@ class PlayerController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (_sleepTimerState.value.isActive && _sleepTimerState.value.isEndOfTrack) {
+            val isAutoAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            if (isAutoAdvance && _sleepTimerState.value.isActive && _sleepTimerState.value.isEndOfTrack) {
                 controller?.pause()
                 cancelSleepTimer()
             }

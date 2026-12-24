@@ -52,6 +52,7 @@ export function loadConfig(env = process.env) {
     ytDlpProxy: (env.YTDLP_PROXY || '').trim(),
     ffmpegBin: (env.FFMPEG_BIN || 'ffmpeg').trim(),
     ffprobeBin: (env.FFPROBE_BIN || 'ffprobe').trim(),
+    enableAi: parseBool(env.ENABLE_AI, false),
     groqApiKey: (env.GROQ_API_KEY || '').trim(),
     groqModel: (env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(),
     geminiApiKey: (env.GEMINI_API_KEY || '').trim(),

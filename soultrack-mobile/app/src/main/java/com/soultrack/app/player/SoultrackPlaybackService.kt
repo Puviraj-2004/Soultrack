@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -15,14 +16,15 @@ import androidx.media3.session.MediaSessionService
 import com.soultrack.app.MainActivity
 import com.soultrack.app.SoultrackApp
 
+@OptIn(UnstableApi::class)
 class SoultrackPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
 
-    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
 
-        val httpClient = (applicationContext as SoultrackApp).api.httpClient
+        val app = applicationContext as SoultrackApp
+        val httpClient = app.api.httpClient
         val cacheDataSourceFactory = AudioCacheProvider.createCacheDataSourceFactory(this, httpClient)
 
         val loadControl = DefaultLoadControl.Builder()
@@ -48,7 +50,18 @@ class SoultrackPlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
-        (applicationContext as? SoultrackApp)?.audioFxManager?.attachSession(player.audioSessionId)
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
+                    app.audioFxManager.attachSession(audioSessionId)
+                }
+            }
+        })
+
+        val initialSessionId = player.audioSessionId
+        if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId != 0) {
+            app.audioFxManager.attachSession(initialSessionId)
+        }
 
         val launchIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(

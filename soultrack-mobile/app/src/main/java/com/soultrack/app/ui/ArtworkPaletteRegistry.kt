@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil.Coil
@@ -38,6 +39,7 @@ data class ArtworkPalette(
 }
 
 object ArtworkPaletteRegistry {
+    private const val MAX_CACHE_ENTRIES = 200
     private val memoryCache = ConcurrentHashMap<String, ArtworkPalette>()
 
     fun get(url: String?): ArtworkPalette? {
@@ -77,7 +79,7 @@ object ArtworkPaletteRegistry {
         val primaryInt = palette?.vibrantSwatch?.rgb
             ?: palette?.dominantSwatch?.rgb
             ?: palette?.lightVibrantSwatch?.rgb
-            ?: SoulBlue.value.toLong().toInt()
+            ?: SoulBlue.toArgb()
 
         val secondaryInt = palette?.darkVibrantSwatch?.rgb
             ?: palette?.mutedSwatch?.rgb
@@ -99,6 +101,9 @@ object ArtworkPaletteRegistry {
             accent = Color(accentInt)
         )
 
+        if (memoryCache.size >= MAX_CACHE_ENTRIES) {
+            memoryCache.clear()
+        }
         memoryCache[url] = resultPalette
         resultPalette
     }

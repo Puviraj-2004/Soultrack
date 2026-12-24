@@ -1,14 +1,14 @@
 const TOKEN_KEY = 'soultrack_admin_token'
 
 const METADATA_PRESETS = {
-  genre: ['Melody', 'Mass', 'Lofi', 'Remix', 'Instrumental', 'Acoustic', 'Hip-Hop', 'Devotional', 'Classical', 'Pop'],
+  genre: ['Melody', 'Rock', 'Mass', 'Lofi', 'Remix', 'Instrumental', 'Acoustic', 'Hip-Hop', 'Devotional', 'Classical', 'Pop'],
   mood: ['Romantic', 'Chill', 'Emotional', 'Energetic', 'Party', 'Focus', 'Feel Good', 'Devotional'],
-  language: ['Tamil', 'Hindi', 'Telugu', 'Malayalam', 'English', 'Instrumental'],
+  language: ['Tamil', 'Hindi', 'Telugu', 'Malayalam', 'Kannada', 'English', 'Instrumental'],
 }
 
-const QUICK_TAGS = ['90s', '2000s', '2010s', '2020s', 'evergreen', 'duet', 'bgm', 'rain', 'night', 'workout', 'vijay', 'ajith']
+const QUICK_TAGS = ['90s', '2000s', '2010s', '2020s', 'evergreen', 'rock', 'melody', 'duet', 'bgm', 'rain', 'night', 'workout']
 
-const SONGS_PAGE_SIZE = 10
+const SONGS_PAGE_SIZE = 50
 
 const state = {
   token: sessionStorage.getItem(TOKEN_KEY) || '',
@@ -62,6 +62,18 @@ function initMetadataControls() {
     })
     input.addEventListener('input', () => syncTagChipsForInput(input))
   })
+
+  const bulkBox = el('yt-bulk-input')
+  if (bulkBox) {
+    bulkBox.placeholder = [
+      'Paste Song Names (one per line), YouTube URLs, OR a YouTube Playlist link:',
+      'Hey Minnale - Amaran',
+      'Pathikichu - Vidaamuyarchi',
+      'OR',
+      'https://www.youtube.com/watch?v=...',
+      'https://www.youtube.com/playlist?list=...',
+    ].join('\n')
+  }
 }
 
 function parseTagList(raw) {
@@ -259,7 +271,7 @@ async function confirmSignOut() {
 
 function populatePlaylistSelects() {
   const selectors = [el('yt-playlist'), el('yt-bulk-playlist'), el('yt-discover-playlist'), el('upload-playlist'), el('edit-song-playlist')].filter(Boolean)
-  selectors.forEach((select, idx) => {
+  selectors.forEach(select => {
     const prev = select.value
     select.replaceChildren()
     const first = document.createElement('option')
@@ -352,7 +364,7 @@ function renderSongs() {
     const title = document.createElement('h3')
     title.textContent = song.title
     const sub = document.createElement('p')
-    const metaLabel = [song.genre, song.mood, song.language].filter(Boolean).join(' · ')
+    const metaLabel = [song.album, song.language].filter(Boolean).join(' · ')
     sub.textContent = `${song.artist} · ${formatDuration(song.durationSeconds)}${metaLabel ? ` · ${metaLabel}` : ''}`
     meta.append(title, sub)
     if (song.status === 'FAILED' && song.errorMessage) {
@@ -617,10 +629,12 @@ async function refreshAll() {
   state.songs = songsData.songs || []
   state.playlists = playlistsData.playlists || []
 
-  const w = songsData.worker || { active: 0, queued: 0 }
-  el('worker-badge').textContent = w.active || w.queued
-    ? `Worker: ${w.active} active, ${w.queued} queued`
-    : 'Worker idle'
+  const w = songsData.worker || { active: 0, queued: 0, resolving: 0, enriching: 0 }
+  const badgeParts = []
+  if (w.resolving > 0) badgeParts.push(`Searching ${w.resolving}`)
+  if (w.active > 0 || w.queued > 0) badgeParts.push(`Worker: ${w.active} active, ${w.queued} queued`)
+  if (w.enriching > 0) badgeParts.push(`Metadata: ${w.enriching} left`)
+  el('worker-badge').textContent = badgeParts.length ? badgeParts.join(' · ') : 'Worker idle'
 
   if (!el('release-form').contains(document.activeElement)) {
     el('rel-code').value = versionData.versionCode ?? 1
@@ -634,10 +648,16 @@ async function refreshAll() {
   renderSongs()
   renderPlaylists()
 
-  const hasProcessing = state.songs.some(s => s.status === 'PROCESSING')
-  if (hasProcessing && !state.pollTimer) {
+  const hasActiveWork =
+    state.songs.some(s => s.status === 'PROCESSING') ||
+    w.active > 0 ||
+    w.queued > 0 ||
+    w.resolving > 0 ||
+    w.enriching > 0
+
+  if (hasActiveWork && !state.pollTimer) {
     state.pollTimer = setInterval(() => refreshAll().catch(console.error), 2500)
-  } else if (!hasProcessing && state.pollTimer) {
+  } else if (!hasActiveWork && state.pollTimer) {
     clearInterval(state.pollTimer)
     state.pollTimer = null
   }
@@ -1054,7 +1074,7 @@ function bindEvents() {
     if (importMode === 'bulk') {
       const bulkInput = (el('yt-bulk-input')?.value || '').trim()
       if (!bulkInput) {
-        setStatus(status, 'Please paste at least one YouTube URL or a playlist link.', true)
+        setStatus(status, 'Please paste song names, YouTube URLs, or a playlist link.', true)
         btn.disabled = false
         el('yt-bulk-input')?.focus()
         return
@@ -1066,12 +1086,17 @@ function bindEvents() {
           body: JSON.stringify({
             input: bulkInput,
             playlistId: el('yt-bulk-playlist')?.value || null,
+            allowSongNames: true,
           }),
         })
         if (el('yt-bulk-input')) el('yt-bulk-input').value = ''
+        const parts = []
+        if (res.queued > 0) parts.push(`queued ${res.queued} URLs`)
+        if (res.resolvingInBackground > 0) parts.push(`searching ${res.resolvingInBackground} song names on YouTube Music`)
+        if (res.skippedDuplicates > 0) parts.push(`${res.skippedDuplicates} duplicates skipped`)
         setStatus(
           status,
-          `✓ Successfully queued ${res.queued} songs! (${res.skippedDuplicates} duplicates skipped). Downloading in background...`,
+          `✓ Started: ${parts.join(', ')}. Processing in background...`,
           false
         )
         await refreshAll()
@@ -1241,6 +1266,7 @@ function bindEvents() {
           language: el('edit-song-language').value,
           tags: el('edit-song-tags').value,
           previewOnly: true,
+          force: true,
         }),
       })
       const m = res.metadata || {}
@@ -1266,19 +1292,19 @@ function bindEvents() {
   el('enrich-all-btn').addEventListener('click', async () => {
     const btn = el('enrich-all-btn')
     btn.disabled = true
-    btn.textContent = 'Filling...'
+    btn.textContent = 'Starting...'
     try {
       const res = await api('/api/admin/songs/enrich', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ async: true, force: true }),
       })
-      announcer.textContent = `Updated metadata for ${res.updatedCount || 0} songs.`
+      announcer.textContent = `Refreshing metadata for ${res.total || 0} songs in background.`
       await refreshAll()
     } catch (err) {
       announcer.textContent = err.message
     } finally {
       btn.disabled = false
-      btn.textContent = 'Auto-Fill All Metadata'
+      btn.textContent = 'Auto-Fill Metadata'
     }
   })
 

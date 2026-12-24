@@ -1,88 +1,6 @@
-const GENRE_RULES = [
-  { label: 'Lofi', patterns: ['lofi', 'lo-fi', 'slowed', 'reverb', 'chillhop'] },
-  { label: 'Remix', patterns: ['remix', 'mashup', 'dj mix', 'dj', 'bass boosted', 'phonk', 'club mix'] },
-  { label: 'Instrumental', patterns: ['instrumental', 'bgm', 'ost', 'soundtrack', 'theme music', 'karaoke', 'score'] },
-  { label: 'Acoustic', patterns: ['acoustic', 'unplugged', 'live session', 'piano cover', 'guitar cover', 'unplug'] },
-  { label: 'Hip-Hop', patterns: ['hip hop', 'hip-hop', 'rap', 'trap', 'freestyle', 'cypher'] },
-  { label: 'Mass', patterns: ['mass', 'kuthu', 'item song', 'folk beat', 'dappankuthu', 'gaana', 'gana', 'thara local'] },
-  { label: 'Devotional', patterns: ['devotional', 'bhakti', 'mantra', 'sloka', 'kirtan', 'qawwali', 'sufi'] },
-  { label: 'Classical', patterns: ['classical', 'carnatic', 'hindustani', 'raga', 'symphony'] },
-  { label: 'Melody', patterns: ['melody', 'romantic', 'love song', 'kadhal', 'ishq', 'pyaar', 'duet'] },
-  { label: 'Pop', patterns: ['pop', 'synthpop', 'indie', 'dance pop', 'edm'] },
-]
-
-const MOOD_RULES = [
-  { label: 'Chill', patterns: ['lofi', 'lo-fi', 'slowed', 'reverb', 'chill', 'ambient', 'rain', 'sleep', 'night', 'study', 'relax', 'calm', 'breeze', 'drive'] },
-  { label: 'Romantic', patterns: ['love', 'romantic', 'melody', 'heart', 'kadhal', 'ishq', 'pyaar', 'mohabbat', 'valentine', 'soulful', 'duet'] },
-  { label: 'Emotional', patterns: ['sad', 'pain', 'broken', 'alone', 'tears', 'cry', 'miss you', 'heartbreak', 'emotional', 'lonely', 'sogam', 'sogamaana', 'vali', 'pirivu', 'breakup', 'thaalattu', 'thalattu', 'amma'] },
-  { label: 'Energetic', patterns: ['mass', 'kuthu', 'workout', 'gym', 'hype', 'trap', 'rap', 'phonk', 'fire', 'rage', 'energetic', 'beast', 'dappankuthu', 'gaana', 'gana', 'thara local', 'verithanam', 'alappara'] },
-  { label: 'Party', patterns: ['party', 'dance', 'club', 'dj', 'remix', 'mashup', 'edm', 'festival', 'celebration'] },
-  { label: 'Focus', patterns: ['instrumental', 'bgm', 'theme', 'score', 'piano', 'focus', 'coding', 'lofi'] },
-  { label: 'Devotional', patterns: ['devotional', 'bhakti', 'mantra', 'sloka', 'prayer', 'god', 'sufi'] },
-]
-
-const LANGUAGE_PATTERNS = [
-  {
-    label: 'Tamil',
-    regex: /[\u0B80-\u0BFF]|\b(tamil|kollywood|kuthu|kadhal|uyire|mazhai|nanba|thala|thalapathy|vijay|ajith|suriya|rajini|rajinikanth|kamal haasan|sarathkumar|dhanush|sivakarthikeyan|karthi|vikram|simbu|natpukkaga|vidaamuyarchi|jailer|anirudh|yuvan|ilaiyaraaja|a\.?r\.?\s*rahman|harris jayaraj|gv prakash|g\.?\s*v\.?\s*prakash|santhosh narayanan|hiphop tamizha|vidyasagar|deva|sirpy|sa rajkumar|s\.?\s*a\.?\s*rajkumar|imman|spb|s\.?\s*p\.?\s*balasubrahmanyam|janaki|chitra|swarnalatha|harish raghavendra|yesudas)\b/i,
-  },
-  {
-    label: 'Hindi',
-    regex: /[\u0900-\u097F]|\b(hindi|bollywood|ishq|pyaar|mohabbat|arijit|pritam|shreya ghoshal|atif aslam|jubin|vishal dadlani|shankar ehsaan loy|sonu nigam|udit narayan|alka yagnik|kumar sanu|t-series|yrf|zee music)\b/i,
-  },
-  {
-    label: 'Telugu',
-    regex: /[\u0C00-\u0C7F]|\b(telugu|tollywood|devi sri prasad|dsp|thaman|mm keeravani|aditya music)\b/i,
-  },
-  {
-    label: 'Malayalam',
-    regex: /[\u0D00-\u0D7F]|\b(malayalam|mollywood|muzik247|sushin shyam|vineeth sreenivasan)\b/i,
-  },
-  {
-    label: 'English',
-    regex: /\b(english|vevo|billboard)\b/i,
-  },
-]
-
-const RECORD_LABEL_PATTERNS = [
-  /\buniversal music/i,
-  /\bsony music/i,
-  /\bthink music/i,
-  /\baditya music/i,
-  /\blahari music/i,
-  /\bt-?series\b/i,
-  /\bsaregama\b/i,
-  /\bsun tv\b/i,
-  /\bzee music/i,
-  /\btips official\b/i,
-  /\byrf\b/i,
-  /\bmuzik\s?247\b/i,
-  /\bstar music\b/i,
-  /\bjunglee music\b/i,
-  /\btimes music\b/i,
-  /\beros now\b/i,
-  /\bmusic south\b/i,
-  /\bmusic india\b/i,
-  /\bvevo\b/i,
-  /\b-\s*topic\b/i,
-  /\bofficial channel\b/i,
-  /\bunknown artist\b/i,
-  /\bgemini (?:audio|music)\b/i,
-  /\b(?:audio|audios|records|recordings|jukebox|cassettes?|studios?|productions?)\b/i,
-  /\b(?:music|media)\s*(?:south|india|tamil|telugu|malayalam|kannada|hindi|official|company|hub|world)?\b/i,
-  /\b(ayngaran|divo|pyramid|ap international|five star|speed audio|ananda audio|trendmusic|trend music|noise and grains|mass audios?|satyam audios?|millennium audios?)\b/i,
-]
-
-const KNOWN_ARTIST_REGEX = /\b(a\.?\s*r\.?\s*rahman|anirudh(?:\s+ravichander)?|yuvan(?:\s+shankar\s+raja)?|ilaiyaraaja|harris jayaraj|g\.?\s*v\.?\s*prakash(?:\s+kumar)?|santhosh narayanan|vidyasagar|deva|d\.?\s*imman|hiphop tamizha|s\.?\s*a\.?\s*rajkumar|sa rajkumar|s\.?\s*p\.?\s*balasubrahmanyam|spb|shreya ghoshal|arijit singh|pritam|devi sri prasad|s\.?\s*thaman|sid sriram|pradeep kumar|shakthisree gopalan|chinmayi|s\.?\s*janaki|k\.?\s*s\.?\s*chithra|chitra|swarnalatha|harish raghavendra|karthik|unnikrishnan|sonu nigam|udit narayan|alka yagnik|kumar sanu|vishal mishra|atif aslam|k\.?\s*j\.?\s*yesudas|yesudas|sujatha)\b/i
-
-const VIDEO_NOISE_REGEX = /\b(official\s+(?:music\s+|lyric(?:al)?\s+|video\s+|audio\s+)?(?:video|audio|song|track|teaser|trailer)|lyric(?:al)?\s*(?:video|song)?|full\s+(?:video|audio)\s*(?:song)?|video\s+song|audio\s+song|jukebox|4k|8k|hd|1080p|uhd|hq|with lyrics|lyrics|whatsapp status|status)\b/gi
-
-const GENERIC_ALBUM_REGEX = /^(lyrical|lyric|video|audio|song|songs|official|4k|8k|hd|uhd|full|tamil|hindi|telugu|malayalam|music|soundtrack|theme)$/i
-
-const KEEP_STYLE_PAREN_REGEX = /\b(lofi|lo-fi|slowed|reverb|acoustic|unplugged|remix|mashup|bgm|instrumental|live|cover|version|mix)\b/i
-
 export const STANDARD_GENRES = [
   'Melody',
+  'Rock',
   'Mass',
   'Lofi',
   'Remix',
@@ -110,9 +28,142 @@ export const STANDARD_LANGUAGES = [
   'Hindi',
   'Telugu',
   'Malayalam',
+  'Kannada',
   'English',
   'Instrumental',
 ]
+
+const GENRE_RULES = [
+  { label: 'Lofi', patterns: ['lofi', 'lo-fi', 'slowed', 'reverb', 'chillhop'] },
+  { label: 'Remix', patterns: ['remix', 'mashup', 'dj mix', 'dj', 'bass boosted', 'phonk', 'club mix', 'edm', 'electronic'] },
+  { label: 'Instrumental', patterns: ['instrumental', 'bgm', 'ost', 'theme music', 'karaoke', 'score'] },
+  { label: 'Acoustic', patterns: ['acoustic', 'unplugged', 'live session', 'piano cover', 'guitar cover', 'unplug'] },
+  { label: 'Hip-Hop', patterns: ['hip hop', 'hip-hop', 'rap', 'trap', 'freestyle', 'cypher'] },
+  { label: 'Rock', patterns: ['rock', 'metal', 'grunge', 'punk', 'hard rock', 'alt rock', 'indie rock', 'electric guitar', 'powerhouse', 'anthem'] },
+  { label: 'Mass', patterns: ['mass', 'kuthu', 'item song', 'folk beat', 'dappankuthu', 'gaana', 'gana', 'thara local', 'folk'] },
+  { label: 'Devotional', patterns: ['devotional', 'bhakti', 'mantra', 'sloka', 'kirtan', 'qawwali', 'sufi'] },
+  { label: 'Classical', patterns: ['classical', 'carnatic', 'hindustani', 'raga', 'symphony'] },
+  { label: 'Melody', patterns: ['melody', 'melodic', 'romantic', 'love song', 'kadhal', 'ishq', 'pyaar', 'duet', 'ballad'] },
+  { label: 'Pop', patterns: ['pop', 'synthpop', 'indie', 'dance pop'] },
+]
+
+const MOOD_RULES = [
+  { label: 'Chill', patterns: ['lofi', 'lo-fi', 'slowed', 'reverb', 'chill', 'ambient', 'rain', 'sleep', 'night', 'study', 'relax', 'calm', 'breeze', 'drive', 'soothing', 'peaceful'] },
+  { label: 'Romantic', patterns: ['love', 'romantic', 'romance', 'melody', 'heart', 'kadhal', 'ishq', 'pyaar', 'mohabbat', 'valentine', 'soulful', 'duet'] },
+  { label: 'Emotional', patterns: ['sad', 'pain', 'broken', 'alone', 'tears', 'cry', 'miss you', 'heartbreak', 'emotional', 'lonely', 'melancholic', 'sogam', 'sogamaana', 'vali', 'pirivu', 'breakup', 'thaalattu', 'thalattu', 'amma'] },
+  { label: 'Energetic', patterns: ['mass', 'kuthu', 'rock', 'workout', 'gym', 'hype', 'trap', 'rap', 'phonk', 'fire', 'rage', 'energetic', 'intense', 'powerful', 'beast', 'dappankuthu', 'gaana', 'gana', 'thara local', 'verithanam', 'alappara', 'hukum', 'badass'] },
+  { label: 'Party', patterns: ['party', 'dance', 'club', 'dj', 'remix', 'mashup', 'edm', 'festival', 'celebration'] },
+  { label: 'Focus', patterns: ['instrumental', 'bgm', 'theme', 'score', 'piano', 'focus', 'coding', 'lofi'] },
+  { label: 'Devotional', patterns: ['devotional', 'bhakti', 'mantra', 'sloka', 'prayer', 'god', 'sufi', 'spiritual'] },
+  { label: 'Feel Good', patterns: ['feel good', 'feel-good', 'happy', 'uplifting', 'cheerful', 'nostalgic', 'evergreen', 'vibe'] },
+]
+
+const LANGUAGE_PATTERNS = [
+  {
+    label: 'Tamil',
+    regex: /[\u0B80-\u0BFF]|\b(tamil|kollywood|kuthu|kadhal|uyire|mazhai|nanba|thala|thalapathy|vijay|ajith|suriya|rajini|rajinikanth|kamal haasan|sarathkumar|dhanush|sivakarthikeyan|karthi|vikram|simbu|silambarasan|natpukkaga|vidaamuyarchi|jailer|amaran|vettaiyan|coolie|kanguva|raayan|vaazhai|thangalaan|lubber pandhu|meiyazhagan|thug life|thiruchitrambalam|ponniyin selvan|maamannan|chithha|jigarthanda|anirudh|yuvan|ilaiyaraaja|a\.?r\.?\s*rahman|harris jayaraj|gv prakash|g\.?\s*v\.?\s*prakash|santhosh narayanan|hiphop tamizha|vidyasagar|deva|sirpy|sa rajkumar|s\.?\s*a\.?\s*rajkumar|imman|sai abhyankkar|leon james|sean roldan|siddhu kumar|govind vasantha|dhibu ninan thomas|stephen zechariah|paal dabba|asal kolaar|sam c\.?s\.?|justin prabhakaran|darbuka siva|ghibran|nivas k\.?\s*prasanna|bharath sankar|spb|s\.?\s*p\.?\s*balasubrahmanyam|janaki|chitra|swarnalatha|harish raghavendra|haricharan|pradeep kumar|sid sriram|jonita gandhi|shakthisree|chinmayi|saindhavi|yesudas|think music|sun tv|sony music south|saregama tamil)\b/i,
+  },
+  {
+    label: 'Hindi',
+    regex: /[\u0900-\u097F]|\b(hindi|bollywood|ishq|pyaar|mohabbat|arijit|pritam|shreya ghoshal|atif aslam|jubin|vishal dadlani|vishal mishra|shankar ehsaan loy|sonu nigam|udit narayan|alka yagnik|kumar sanu|mithoon|amit trivedi|sachin jigar|sachet parampara|anuv jain|shilpa rao|sunidhi chauhan|t-series|yrf|zee music)\b/i,
+  },
+  {
+    label: 'Telugu',
+    regex: /[\u0C00-\u0C7F]|\b(telugu|tollywood|devi sri prasad|dsp|thaman|mm keeravani|mickey j meyer|aditya music|pushpa|devara|kalki|sita ramam)\b/i,
+  },
+  {
+    label: 'Malayalam',
+    regex: /[\u0D00-\u0D7F]|\b(malayalam|mollywood|muzik247|sushin shyam|vineeth sreenivasan|hesham abdul wahab|vishnu vijay|jakes bejoy|shaan rahman|gopi sundar|aavesham|premalu|manjummel)\b/i,
+  },
+  {
+    label: 'Kannada',
+    regex: /[\u0C80-\u0CFF]|\b(kannada|sandalwood|ravi basrur|ajaneesh loknath|charan raj|ananda audio|lahari kannada)\b/i,
+  },
+  {
+    label: 'English',
+    regex: /\b(english|vevo|billboard|ed sheeran|the weeknd|taylor swift|coldplay|imagine dragons|linkin park|billie eilish|dua lipa|eminem|bruno mars|adele|lana del rey|arctic monkeys|charlie puth|justin bieber|shawn mendes|post malone|travis scott|kendrick lamar|drake|maroon 5|one direction|alan walker|marshmello)\b/i,
+  },
+]
+
+const RECORD_LABEL_PATTERNS = [
+  /\buniversal music/i,
+  /\bsony music/i,
+  /\bthink music/i,
+  /\baditya music/i,
+  /\blahari music/i,
+  /\bt-?series\b/i,
+  /\bsaregama\b/i,
+  /\bsun tv\b/i,
+  /\bsun pictures\b/i,
+  /\blyca productions?\b/i,
+  /\bred giant\b/i,
+  /\bseven screen studio\b/i,
+  /\bags entertainment\b/i,
+  /\braaj kamal\b/i,
+  /\bmythri movie/i,
+  /\bhombale films?\b/i,
+  /\bzee music/i,
+  /\btips official\b/i,
+  /\byrf\b/i,
+  /\bmuzik\s?247\b/i,
+  /\bstar music\b/i,
+  /\bjunglee music\b/i,
+  /\btimes music\b/i,
+  /\beros now\b/i,
+  /\bmusic south\b/i,
+  /\bmusic india\b/i,
+  /\bvevo\b/i,
+  /\b-\s*topic\b/i,
+  /\bofficial channel\b/i,
+  /\bunknown artist\b/i,
+  /\bprocessing\b/i,
+  /\bsoultrack\b/i,
+  /\bgemini (?:audio|music)\b/i,
+  /\b(?:audio|audios|records|recordings|jukebox|cassettes?|studios?|productions?|entertainment|pictures)\b/i,
+  /\b(?:music|media)\s*(?:south|india|tamil|telugu|malayalam|kannada|hindi|official|company|hub|world)?\b/i,
+  /\b(ayngaran|divo|pyramid|ap international|five star|speed audio|ananda audio|trendmusic|trend music|noise and grains|mass audios?|satyam audios?|millennium audios?)\b/i,
+]
+
+const KNOWN_ARTIST_REGEX = /\b(a\.?\s*r\.?\s*rahman|anirudh(?:\s+ravichander)?|yuvan(?:\s+shankar\s+raja)?|ilaiyaraaja|harris jayaraj|g\.?\s*v\.?\s*prakash(?:\s+kumar)?|santhosh narayanan|vidyasagar|deva|d\.?\s*imman|hiphop tamizha|sai abhyankkar|leon james|sean roldan|siddhu kumar|govind vasantha|dhibu ninan thomas|stephen zechariah|sam c\.?\s*s\.?|darbuka siva|ghibran|s\.?\s*a\.?\s*rajkumar|sa rajkumar|s\.?\s*p\.?\s*balasubrahmanyam|spb|shreya ghoshal|arijit singh|pritam|devi sri prasad|s\.?\s*thaman|sushin shyam|hesham abdul wahab|sid sriram|pradeep kumar|shakthisree gopalan|jonita gandhi|haricharan|kapil kapilan|chinmayi|s\.?\s*janaki|k\.?\s*s\.?\s*chithra|chitra|swarnalatha|harish raghavendra|karthik|unnikrishnan|sonu nigam|udit narayan|alka yagnik|kumar sanu|vishal mishra|atif aslam|k\.?\s*j\.?\s*yesudas|yesudas|sujatha)\b/i
+
+const VIDEO_NOISE_REGEX = /\b(official\s+(?:music\s+|lyric(?:al)?\s+|video\s+|audio\s+)?(?:video|audio|song|track|teaser|trailer)|lyric(?:al)?\s*(?:video|song)?|full\s+(?:video|audio)\s*(?:song)?|video\s+song|audio\s+song|jukebox|4k|8k|hd|1080p|uhd|hq|with lyrics|lyrics|whatsapp status|status)\b/gi
+
+const GENERIC_ALBUM_REGEX = /^(lyrical|lyric|video|audio|song|songs|official|4k|8k|hd|uhd|full|tamil|hindi|telugu|malayalam|kannada|music|soundtrack|theme|other)$/i
+
+const KEEP_STYLE_PAREN_REGEX = /\b(lofi|lo-fi|slowed|reverb|acoustic|unplugged|remix|mashup|bgm|instrumental|live|cover|version|mix)\b/i
+
+const GENERIC_CATEGORY_SET = new Set([
+  '',
+  'other',
+  'unknown',
+  'music',
+  'entertainment',
+  'people & blogs',
+  'film & animation',
+  'news & politics',
+  'comedy',
+  'education',
+  'how-to & style',
+  'gaming',
+  'indian',
+  'indian pop',
+  'regional indian',
+  'tamil',
+  'hindi',
+  'telugu',
+  'malayalam',
+  'kannada',
+  'bollywood',
+  'kollywood',
+  'tollywood',
+  'soundtrack',
+  'film',
+  'movie',
+  'world',
+  'worldwide',
+  'asia',
+  'singer/songwriter',
+])
 
 function cleanText(value, maxLen = 120) {
   return String(value || '')
@@ -125,6 +176,45 @@ export function isRecordLabelChannel(artist) {
   const cleaned = cleanText(artist, 200)
   if (!cleaned) return true
   return RECORD_LABEL_PATTERNS.some(rx => rx.test(cleaned))
+}
+
+export function isGenericCategory(genreStr) {
+  const lower = String(genreStr || '').trim().toLowerCase()
+  return GENERIC_CATEGORY_SET.has(lower)
+}
+
+export function canonicalizeGenre(raw) {
+  const cleaned = cleanText(raw, 80)
+  if (!cleaned || isGenericCategory(cleaned)) return ''
+  const exact = STANDARD_GENRES.find(g => g.toLowerCase() === cleaned.toLowerCase())
+  if (exact) return exact
+  const lower = cleaned.toLowerCase()
+  return matchRule(GENRE_RULES, lower) || ''
+}
+
+export function canonicalizeMood(raw) {
+  const cleaned = cleanText(raw, 80)
+  if (!cleaned || cleaned.toLowerCase() === 'other' || cleaned.toLowerCase() === 'unknown') return ''
+  const exact = STANDARD_MOODS.find(m => m.toLowerCase() === cleaned.toLowerCase())
+  if (exact) return exact
+  const lower = cleaned.toLowerCase()
+  return matchRule(MOOD_RULES, lower) || ''
+}
+
+export function canonicalizeLanguage(raw) {
+  const cleaned = cleanText(raw, 60)
+  if (!cleaned || cleaned.toLowerCase() === 'other' || cleaned.toLowerCase() === 'unknown') return ''
+  const exact = STANDARD_LANGUAGES.find(l => l.toLowerCase() === cleaned.toLowerCase())
+  if (exact) return exact
+  const lower = cleaned.toLowerCase()
+  if (lower.includes('tamil')) return 'Tamil'
+  if (lower.includes('hindi')) return 'Hindi'
+  if (lower.includes('telugu')) return 'Telugu'
+  if (lower.includes('malayalam')) return 'Malayalam'
+  if (lower.includes('kannada')) return 'Kannada'
+  if (lower.includes('english')) return 'English'
+  if (lower.includes('instrumental')) return 'Instrumental'
+  return ''
 }
 
 function stripVideoNoise(segment) {
@@ -140,8 +230,6 @@ export function cleanYoutubeDisplayTitle(rawTitle = '') {
   const titleText = cleanText(rawTitle, 220)
   if (!titleText) return ''
 
-  // Preserve meaningful mix/style parentheticals like (Lofi Mix), (Slowed + Reverb), etc.,
-  // while stripping "(From ...)" or promo parens like "(Official Video)".
   const firstPipe = titleText.split(/\s*\|\s*/)[0] || titleText
   const cleanedParens = firstPipe
     .replace(/\[[^\]]*\]/g, ' ')
@@ -149,7 +237,6 @@ export function cleanYoutubeDisplayTitle(rawTitle = '') {
       KEEP_STYLE_PAREN_REGEX.test(inner) ? ` (${cleanText(inner, 60)})` : ' '
     ))
 
-  // Split trailing dash noise such as "Meesakaara nanba – Lyrical Video"
   const parts = cleanedParens.split(/\s+[–—-]\s+/)
   const keptParts = []
   for (let i = 0; i < parts.length; i += 1) {
@@ -168,6 +255,7 @@ export function cleanYoutubeDisplayTitle(rawTitle = '') {
   }
 
   const candidate = cleanText(keptParts.join(' - ').replace(VIDEO_NOISE_REGEX, ' '), 200)
+    .replace(/\s+\b(?:video|audio|lyrical|lyric|promo|teaser)\b$/i, '')
     .replace(/[-–—:|]+\s*$/, '')
     .trim()
 
@@ -290,9 +378,8 @@ export function parseYoutubeTitleMetadata(rawTitle = '', rawArtist = '', descrip
       extractedArtist = cleanText(knownInTitle, 120)
     } else if (knownInDesc) {
       extractedArtist = cleanText(knownInDesc, 120)
-    } else if (pipeSegments.length >= 3) {
-      const fallbackCredit = pipeSegments.slice(2).find(seg => !GENERIC_ALBUM_REGEX.test(seg))
-      if (fallbackCredit) extractedArtist = cleanText(fallbackCredit, 120)
+    } else {
+      extractedArtist = ''
     }
   }
 
@@ -339,8 +426,8 @@ function matchRule(rules, haystack) {
 }
 
 function detectLanguage(haystack, explicitLanguage) {
-  const cleaned = cleanText(explicitLanguage, 60)
-  if (cleaned) return cleaned
+  const canonical = canonicalizeLanguage(explicitLanguage)
+  if (canonical) return canonical
   for (const entry of LANGUAGE_PATTERNS) {
     if (entry.regex.test(haystack)) {
       return entry.label
@@ -349,38 +436,28 @@ function detectLanguage(haystack, explicitLanguage) {
   return ''
 }
 
-export function isGenericCategory(genreStr) {
-  const lower = String(genreStr || '').trim().toLowerCase()
-  return (
-    !lower ||
-    lower === 'music' ||
-    lower === 'entertainment' ||
-    lower === 'people & blogs' ||
-    lower === 'film & animation' ||
-    lower === 'news & politics' ||
-    lower === 'comedy' ||
-    lower === 'education' ||
-    lower === 'how-to & style' ||
-    lower === 'gaming' ||
-    lower === 'indian' ||
-    lower === 'tamil'
-  )
-}
-
-function normalizeKnownGenre(rawGenre, fallbackHaystack) {
-  const cleaned = cleanText(rawGenre, 80)
-  if (!cleaned) return matchRule(GENRE_RULES, fallbackHaystack)
-  const lower = cleaned.toLowerCase()
-  const mapped = matchRule(GENRE_RULES, `${lower} ${fallbackHaystack}`)
-  if (isGenericCategory(lower)) {
-    return mapped || 'Melody'
+function cleanArtistList(rawArtist) {
+  const cleaned = cleanText(rawArtist, 200)
+  if (!cleaned) return ''
+  const parts = cleaned
+    .split(/\s*(?:,|&|\/|;|\bfeat\.?\b|\bft\.?\b)\s*/i)
+    .map(p => cleanText(p, 80))
+    .filter(p => p.length >= 2 && !isRecordLabelChannel(p))
+  const seen = new Set()
+  const unique = []
+  for (const p of parts) {
+    const k = p.toLowerCase()
+    if (!seen.has(k)) {
+      seen.add(k)
+      unique.push(p)
+    }
   }
-  return cleaned
+  return cleanText(unique.slice(0, 4).join(', '), 200)
 }
 
 /**
- * Infers structured music metadata (clean title, artist, genre, mood, language, album, tags) from
- * explicit overrides, yt-dlp/ffprobe/iTunes metadata, and title/description/artist cues.
+ * Infers structured music metadata strictly aligned to STANDARD_GENRES, STANDARD_MOODS,
+ * and STANDARD_LANGUAGES so Mobile SmartQueueEngine & Filter Chips match 100%.
  */
 export function inferSongMetadata({
   title = '',
@@ -395,33 +472,32 @@ export function inferSongMetadata({
 } = {}) {
   const parsed = parseYoutubeTitleMetadata(title, artist, description)
   const cleanTitle = cleanText(title, 200)
-  const cleanArtist = cleanText(parsed.artist || artist, 200)
+  const cleanArtist = cleanArtistList(parsed.artist || artist) || cleanText(artist, 200)
   const cleanAlbum = cleanText(album || parsed.album, 140)
   const tagText = Array.isArray(rawTags) ? rawTags.join(' ') : String(rawTags || '')
   const haystack = `${cleanTitle} ${cleanArtist} ${artist} ${cleanAlbum} ${genre} ${mood} ${tagText} ${cleanText(description, 600)}`.toLowerCase()
 
-  const resolvedGenre = cleanText(genre, 80)
-    ? normalizeKnownGenre(genre, haystack)
-    : (matchRule(GENRE_RULES, haystack) || (cleanAlbum ? 'Melody' : 'Pop'))
+  const resolvedGenre =
+    canonicalizeGenre(genre) ||
+    matchRule(GENRE_RULES, haystack) ||
+    (cleanAlbum ? 'Melody' : 'Pop')
 
-  let resolvedMood = cleanText(mood, 80) || matchRule(MOOD_RULES, haystack)
+  let resolvedMood = canonicalizeMood(mood) || matchRule(MOOD_RULES, haystack)
   if (!resolvedMood) {
     resolvedMood = resolvedGenre === 'Lofi' || resolvedGenre === 'Acoustic'
       ? 'Chill'
-      : resolvedGenre === 'Mass' || resolvedGenre === 'Remix' || resolvedGenre === 'Hip-Hop'
+      : resolvedGenre === 'Mass' || resolvedGenre === 'Rock' || resolvedGenre === 'Remix' || resolvedGenre === 'Hip-Hop'
         ? 'Energetic'
         : resolvedGenre === 'Melody'
           ? 'Romantic'
-          : 'Feel Good'
+          : resolvedGenre === 'Devotional'
+            ? 'Devotional'
+            : 'Feel Good'
   }
 
   let resolvedLanguage = detectLanguage(haystack, language)
-  if (!resolvedLanguage) {
-    if (resolvedGenre === 'Instrumental') {
-      resolvedLanguage = 'Instrumental'
-    } else if (/^[\x20-\x7E]+$/.test(`${cleanTitle} ${cleanArtist}`) && !/Unknown Artist/i.test(cleanArtist)) {
-      resolvedLanguage = 'English'
-    }
+  if (!resolvedLanguage && resolvedGenre === 'Instrumental') {
+    resolvedLanguage = 'Instrumental'
   }
 
   const era = eraTagFromYear(releaseYear || parsed.year || title)
@@ -457,18 +533,25 @@ export async function enrichSongWithMetadata({
   rawTags = [],
   lookupItunes = null,
   extractWithAi = null,
+  forceAi = false,
 } = {}) {
   const parsed = parseYoutubeTitleMetadata(title, artist, description)
   let itunes = null
-  const hasRealGenre = Boolean(genre && !isGenericCategory(genre))
-  const needsArtist = isRecordLabelChannel(parsed.artist || artist)
-  const needsAlbumOrGenre = !album || !parsed.album || !hasRealGenre
 
-  if (typeof lookupItunes === 'function' && (needsArtist || needsAlbumOrGenre)) {
-    const queryParts = [parsed.cleanSongQuery, parsed.album].filter(Boolean)
+  const canonicalExplicitGenre = canonicalizeGenre(genre)
+  const canonicalExplicitMood = canonicalizeMood(mood)
+  const canonicalExplicitLang = canonicalizeLanguage(language)
+
+  const needsItunes = forceAi ||
+    isRecordLabelChannel(parsed.artist || artist) ||
+    (!album && !parsed.album) ||
+    !canonicalExplicitGenre
+
+  if (typeof lookupItunes === 'function' && needsItunes) {
+    const queryParts = [parsed.cleanSongQuery, album || parsed.album].filter(Boolean)
     try {
       itunes = await lookupItunes(queryParts.join(' '))
-      if (!itunes && parsed.album && parsed.cleanSongQuery) {
+      if (!itunes && (album || parsed.album) && parsed.cleanSongQuery) {
         itunes = await lookupItunes(parsed.cleanSongQuery)
       }
     } catch {
@@ -478,35 +561,33 @@ export async function enrichSongWithMetadata({
 
   let aiMeta = null
   const stillNeedsHelp =
+    forceAi ||
     isRecordLabelChannel(itunes?.artist || parsed.artist || artist) ||
     (!album && !itunes?.album && !parsed.album) ||
-    !hasRealGenre ||
-    !mood
+    !canonicalExplicitGenre ||
+    !canonicalExplicitMood ||
+    !canonicalExplicitLang
 
   if (typeof extractWithAi === 'function' && stillNeedsHelp) {
     try {
       aiMeta = await extractWithAi({
         title,
         artist,
+        album: album || itunes?.album || parsed.album || '',
         cleanQuery: parsed.cleanSongQuery,
         description,
+        itunes,
       })
     } catch {
       aiMeta = null
     }
   }
 
-  const cleanAiArtist = !isRecordLabelChannel(aiMeta?.artist) ? cleanText(aiMeta?.artist, 200) : ''
-  const cleanItunesArtist = !isRecordLabelChannel(itunes?.artist) ? cleanText(itunes?.artist, 200) : ''
-  const cleanParsedArtist = !isRecordLabelChannel(parsed.artist) ? cleanText(parsed.artist, 200) : ''
-  const cleanPassedArtist = !isRecordLabelChannel(artist) ? cleanText(artist, 200) : ''
+  const cleanAiArtist = cleanArtistList(aiMeta?.artist)
+  const cleanItunesArtist = cleanArtistList(itunes?.artist)
+  const cleanParsedArtist = cleanArtistList(parsed.artist)
+  const cleanPassedArtist = cleanArtistList(artist)
 
-  // Prioritize real composer/singer:
-  // 1. AI artist (composer/singers identified by Gemini)
-  // 2. iTunes artist (official catalog artist)
-  // 3. Parsed artist from video title/description
-  // 4. Passed artist (if not a channel or record label)
-  // 5. Fallback: whatever artist was passed
   const resolvedArtist =
     cleanAiArtist ||
     cleanItunesArtist ||
@@ -514,34 +595,36 @@ export async function enrichSongWithMetadata({
     cleanPassedArtist ||
     cleanText(artist, 200)
 
-  // Prioritize musical genres over generic YouTube categories (like "People & Blogs" or "Music"):
-  const cleanExplicitGenre = !isGenericCategory(genre) ? cleanText(genre, 80) : ''
-  const cleanAiGenre = !isGenericCategory(aiMeta?.genre) ? cleanText(aiMeta?.genre, 80) : ''
-  const cleanItunesGenre = !isGenericCategory(itunes?.genre) ? cleanText(itunes?.genre, 80) : ''
-  const resolvedGenreInput =
-    cleanExplicitGenre ||
-    cleanAiGenre ||
-    cleanItunesGenre ||
-    cleanText(genre, 80)
+  const cleanAiGenre = canonicalizeGenre(aiMeta?.genre)
+  const cleanItunesGenre = canonicalizeGenre(itunes?.genre)
+  const resolvedGenreInput = forceAi
+    ? (cleanAiGenre || cleanItunesGenre || canonicalExplicitGenre)
+    : (canonicalExplicitGenre || cleanAiGenre || cleanItunesGenre)
 
-  const cleanExplicitMood = cleanText(mood, 80)
-  const cleanAiMood = cleanText(aiMeta?.mood, 80)
-  const resolvedMoodInput = cleanExplicitMood || cleanAiMood
+  const cleanAiMood = canonicalizeMood(aiMeta?.mood)
+  const resolvedMoodInput = forceAi
+    ? (cleanAiMood || canonicalExplicitMood)
+    : (canonicalExplicitMood || cleanAiMood)
+
+  const cleanAiLang = canonicalizeLanguage(aiMeta?.language)
+  const resolvedLangInput = forceAi
+    ? (cleanAiLang || canonicalExplicitLang)
+    : (canonicalExplicitLang || cleanAiLang)
 
   const cleanExplicitAlbum = cleanText(album, 140)
   const cleanAiAlbum = cleanText(aiMeta?.album, 140)
   const cleanItunesAlbum = cleanText(itunes?.album, 140)
   const cleanParsedAlbum = cleanText(parsed.album, 140)
-  const resolvedAlbumInput =
-    cleanExplicitAlbum ||
-    cleanAiAlbum ||
-    cleanItunesAlbum ||
-    cleanParsedAlbum
+  const resolvedAlbumInput = forceAi
+    ? (cleanAiAlbum || cleanItunesAlbum || cleanExplicitAlbum || cleanParsedAlbum)
+    : (cleanExplicitAlbum || cleanAiAlbum || cleanItunesAlbum || cleanParsedAlbum)
 
   const cleanExplicitTitle =
     cleanText(aiMeta?.title, 200) ||
     parsed.cleanTitle ||
     cleanText(title, 200)
+
+  const era = eraTagFromYear(releaseYear || itunes?.releaseDate || parsed.year || '')
 
   const inferred = inferSongMetadata({
     title: cleanExplicitTitle,
@@ -549,7 +632,7 @@ export async function enrichSongWithMetadata({
     album: resolvedAlbumInput,
     genre: resolvedGenreInput,
     mood: resolvedMoodInput,
-    language: language || cleanText(aiMeta?.language, 60) || '',
+    language: resolvedLangInput,
     description,
     releaseYear: releaseYear || itunes?.releaseDate || parsed.year || '',
     rawTags: [
@@ -567,5 +650,7 @@ export async function enrichSongWithMetadata({
     album: inferred.album,
     tags: inferred.tags,
     artworkUrl: itunes?.artworkUrl || null,
+    era,
+    aiUsed: Boolean(aiMeta),
   }
 }

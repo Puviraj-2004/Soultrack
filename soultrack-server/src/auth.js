@@ -1,6 +1,14 @@
 import crypto from 'node:crypto'
 
 const TOKEN_TTL_SECONDS = 24 * 60 * 60
+const MAX_BUCKET_ENTRIES = 2000
+
+function pruneExpiredBuckets(buckets, now) {
+  if (buckets.size <= MAX_BUCKET_ENTRIES) return
+  for (const [key, entry] of buckets) {
+    if (now > entry.resetAt) buckets.delete(key)
+  }
+}
 
 export function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false
@@ -42,6 +50,7 @@ export function createFixedWindowRateLimiter({ windowMs = 60 * 1000, maxRequests
 
   return {
     consume(key, now = Date.now()) {
+      pruneExpiredBuckets(buckets, now)
       const entry = buckets.get(key)
       if (!entry || now > entry.resetAt) {
         buckets.set(key, { count: 1, resetAt: now + windowMs })
@@ -61,6 +70,7 @@ export function createLoginRateLimiter({ windowMs = 15 * 60 * 1000, maxAttempts 
 
   return {
     check(ip, now = Date.now()) {
+      pruneExpiredBuckets(buckets, now)
       const entry = buckets.get(ip)
       if (!entry || now > entry.resetAt) return { allowed: true, retryAfterSec: 0 }
       if (entry.count >= maxAttempts) {
@@ -69,6 +79,7 @@ export function createLoginRateLimiter({ windowMs = 15 * 60 * 1000, maxAttempts 
       return { allowed: true, retryAfterSec: 0 }
     },
     recordFailure(ip, now = Date.now()) {
+      pruneExpiredBuckets(buckets, now)
       const entry = buckets.get(ip)
       if (!entry || now > entry.resetAt) {
         buckets.set(ip, { count: 1, resetAt: now + windowMs })

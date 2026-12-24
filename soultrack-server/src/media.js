@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { lookupVerifiedItunesArtwork } from './itunes-artwork.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -26,6 +27,21 @@ export function normalizeCookiesText(rawText) {
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .trim()
+}
+
+function toCanonicalPlaylistUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim()
+  if (/music\.youtube\.com\/browse\//i.test(trimmed)) return trimmed
+  try {
+    const parsed = new URL(trimmed)
+    const listId = parsed.searchParams.get('list')
+    if (listId && /^[a-zA-Z0-9_-]+$/.test(listId)) {
+      return `https://www.youtube.com/playlist?list=${listId}`
+    }
+  } catch {
+    // keep trimmed
+  }
+  return trimmed
 }
 
 export function createMediaTools(config) {
@@ -54,11 +70,10 @@ export function createMediaTools(config) {
     return execFileAsync(bin, args, { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 })
   }
 
-  async function runYtDlp(args, timeoutMs) {
+  async function runYtDlp(args, timeoutMs, { allowPlaylist = false } = {}) {
     const baseArgs = [
-      '--no-playlist',
+      ...(allowPlaylist ? [] : ['--no-playlist']),
       '--force-ipv4',
-      '--extractor-args', 'youtube:player_client=android,web',
       '--retries', '5',
       '--fragment-retries', '5',
     ]
@@ -77,10 +92,67 @@ export function createMediaTools(config) {
     }
   }
 
+  async function queryItunesStore(cleanQuery, country) {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQuery)}&country=${country}&entity=song&limit=8`
+    const res = await fetch(url, { signal: AbortSignal.timeout(6_000) })
+    if (!res.ok) return null
+    const json = await res.json()
+    const results = Array.isArray(json?.results) ? json.results : []
+    if (!results.length) return null
+
+    const stopWords = new Set(['song', 'songs', 'official', 'audio', 'video', 'tamil', 'hindi', 'telugu', 'malayalam', 'from', 'the', 'and', 'with'])
+    const queryTokens = cleanQuery
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 3 && !stopWords.has(w))
+
+    let bestMatch = null
+    let bestScore = 0
+
+    for (const item of results) {
+      const track = String(item?.trackName || '').toLowerCase()
+      const artist = String(item?.artistName || '').toLowerCase()
+      const album = String(item?.collectionName || '').toLowerCase()
+      const combined = `${track} ${artist} ${album}`
+
+      let trackMatches = 0
+      let totalMatches = 0
+      for (const token of queryTokens) {
+        if (track.includes(token)) trackMatches += 1
+        if (combined.includes(token)) totalMatches += 1
+      }
+
+      if (queryTokens.length > 0 && trackMatches === 0) continue
+
+      const score = trackMatches * 3 + totalMatches
+      if (score > bestScore) {
+        bestScore = score
+        bestMatch = item
+      }
+    }
+
+    if (!bestMatch) return null
+    const rawArtwork = bestMatch.artworkUrl100 || bestMatch.artworkUrl60 || null
+    const highResArtwork = rawArtwork
+      ? rawArtwork.replace(/100x100[a-z0-9_-]*\./i, '1000x1000bb.')
+      : null
+    return {
+      title: bestMatch.trackName || null,
+      artist: bestMatch.artistName || null,
+      album: bestMatch.collectionName || null,
+      genre: bestMatch.primaryGenreName || null,
+      releaseDate: bestMatch.releaseDate || null,
+      artworkUrl: highResArtwork || (rawArtwork ? rawArtwork.replace('100x100', '600x600') : null),
+      lookupVerifiedItunesArtwork,
+    }
+  }
+
   return {
     async fetchYoutubeInfo(canonicalUrl) {
       try {
         const { stdout } = await runYtDlp([
+          '-f', 'bestaudio/best',
           '--dump-single-json',
           canonicalUrl,
         ], 60_000)
@@ -110,8 +182,9 @@ export function createMediaTools(config) {
     async downloadYoutubeAudio(canonicalUrl, outDir) {
       const template = path.join(outDir, 'source.%(ext)s')
       try {
+        // Prefer native m4a (AAC) so ffmpeg can fast-remux without slow re-encoding
         await runYtDlp([
-          '-f', 'bestaudio/best',
+          '-f', 'bestaudio[ext=m4a]/bestaudio/best',
           '-o', template,
           canonicalUrl,
         ], 180_000)
@@ -126,6 +199,24 @@ export function createMediaTools(config) {
     },
 
     async transcodeFaststartM4a(inputPath, outputPath) {
+      const ext = path.extname(inputPath).toLowerCase()
+      // Fast stream-copy remux (~0.2s, zero quality loss) when input is already m4a/mp4
+      if (ext === '.m4a' || ext === '.mp4') {
+        try {
+          await runBin(config.ffmpegBin, [
+            '-y',
+            '-i', inputPath,
+            '-vn',
+            '-c:a', 'copy',
+            '-movflags', '+faststart',
+            outputPath,
+          ], 60_000)
+          return
+        } catch {
+          // Fall through to full AAC transcode if stream copy fails
+        }
+      }
+
       try {
         await runBin(config.ffmpegBin, [
           '-y',
@@ -197,75 +288,26 @@ export function createMediaTools(config) {
 
     async lookupItunesMetadata(query) {
       if (!query?.trim()) return null
+      const cleanQuery = query.trim()
       try {
-        const cleanQuery = query.trim()
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQuery)}&entity=song&limit=8`
-        const res = await fetch(url, { signal: AbortSignal.timeout(5_000) })
-        if (!res.ok) return null
-        const json = await res.json()
-        const results = Array.isArray(json?.results) ? json.results : []
-        if (!results.length) return null
-
-        const stopWords = new Set(['song', 'songs', 'official', 'audio', 'video', 'tamil', 'hindi', 'from', 'the', 'and', 'with'])
-        const queryTokens = cleanQuery
-          .toLowerCase()
-          .replace(/[^a-z0-9\s]/g, ' ')
-          .split(/\s+/)
-          .filter(w => w.length >= 3 && !stopWords.has(w))
-
-        let bestMatch = null
-        let bestScore = 0
-
-        for (const item of results) {
-          const track = String(item?.trackName || '').toLowerCase()
-          const artist = String(item?.artistName || '').toLowerCase()
-          const album = String(item?.collectionName || '').toLowerCase()
-          const combined = `${track} ${artist} ${album}`
-
-          let trackMatches = 0
-          let totalMatches = 0
-          for (const token of queryTokens) {
-            if (track.includes(token)) trackMatches += 1
-            if (combined.includes(token)) totalMatches += 1
-          }
-
-          // Require the actual track title to match at least one meaningful query token
-          if (queryTokens.length > 0 && trackMatches === 0) continue
-
-          const score = trackMatches * 3 + totalMatches
-          if (score > bestScore) {
-            bestScore = score
-            bestMatch = item
-          }
-        }
-
-        const match = bestMatch
-        if (!match) return null
-        const rawArtwork = match.artworkUrl100 || match.artworkUrl60 || null
-        const highResArtwork = rawArtwork
-          ? rawArtwork.replace(/100x100[a-z0-9_-]*\./i, '1000x1000bb.')
-          : null
-        return {
-          title: match.trackName || null,
-          artist: match.artistName || null,
-          album: match.collectionName || null,
-          genre: match.primaryGenreName || null,
-          releaseDate: match.releaseDate || null,
-          artworkUrl: highResArtwork || (rawArtwork ? rawArtwork.replace('100x100', '600x600') : null),
-        }
+        // Search India store first for accurate Tamil/Indian catalog, fallback to US for global tracks
+        const inMatch = await queryItunesStore(cleanQuery, 'IN')
+        if (inMatch) return inMatch
+        return await queryItunesStore(cleanQuery, 'US')
       } catch {
         return null
       }
     },
 
-    async fetchYoutubePlaylistEntries(playlistUrl, maxEntries = 60) {
+    async fetchYoutubePlaylistEntries(playlistUrl, maxEntries = 100) {
+      const targetUrl = toCanonicalPlaylistUrl(playlistUrl)
       try {
         const { stdout } = await runYtDlp([
           '--flat-playlist',
           '--dump-single-json',
           '--playlist-end', String(maxEntries),
-          playlistUrl,
-        ], 60_000)
+          targetUrl,
+        ], 60_000, { allowPlaylist: true })
         const info = JSON.parse(stdout)
         const entries = Array.isArray(info?.entries) ? info.entries : []
         return entries
@@ -273,6 +315,7 @@ export function createMediaTools(config) {
             const id = entry?.id || entry?.url
             if (!id || typeof id !== 'string') return null
             const cleanId = id.replace(/^https?:\/\/.*v=/i, '').slice(0, 32)
+            if (!/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) return null
             const thumb = Array.isArray(entry?.thumbnails) && entry.thumbnails.length
               ? entry.thumbnails[entry.thumbnails.length - 1]?.url
               : null
@@ -286,6 +329,12 @@ export function createMediaTools(config) {
             }
           })
           .filter(Boolean)
+          .filter(item =>
+            Boolean(item) &&
+            item.title !== '[Private video]' &&
+            item.title !== '[Deleted video]' &&
+            !(item.durationSeconds > 0 && item.durationSeconds < 75)
+          )
       } catch (err) {
         throw new Error(`yt-dlp playlist failed: ${cleanExecError(err, 'Could not inspect playlist')}`)
       }
@@ -296,7 +345,7 @@ export function createMediaTools(config) {
       if (!cleanQuery) {
         throw new Error('Search query is required.')
       }
-      const safeLimit = Math.min(Math.max(Number(maxResults) || 50, 5), 100)
+      const safeLimit = Math.min(Math.max(Number(maxResults) || 50, 1), 100)
       const isPlaylistUrl = /[?&]list=([a-zA-Z0-9_-]+)/i.test(cleanQuery) && /youtu(\.be|be\.com)/i.test(cleanQuery)
 
       const mapEntries = entries => (Array.isArray(entries) ? entries : [])
@@ -324,7 +373,7 @@ export function createMediaTools(config) {
       if (isPlaylistUrl) {
         rawEntries = await this.fetchYoutubePlaylistEntries(cleanQuery, safeLimit)
       } else {
-        // 1. Primary: YouTube Music search (returns real music tracks, avoids vlogs/news)
+        // 1. Primary: YouTube Music search (returns real official music tracks, avoids vlogs/news)
         try {
           const ytMusicUrl = `https://music.youtube.com/search?q=${encodeURIComponent(cleanQuery)}`
           const { stdout } = await runYtDlp([
@@ -332,7 +381,7 @@ export function createMediaTools(config) {
             '--dump-single-json',
             '--no-warnings',
             ytMusicUrl,
-          ], 45_000)
+          ], 45_000, { allowPlaylist: true })
           const info = JSON.parse(stdout)
           rawEntries.push(...mapEntries(info?.entries))
         } catch {
@@ -349,8 +398,8 @@ export function createMediaTools(config) {
               '--flat-playlist',
               '--dump-single-json',
               '--no-warnings',
-              `ytsearch${safeLimit}:${searchQuery}`,
-            ], 60_000)
+              `ytsearch${Math.min(safeLimit, 60)}:${searchQuery}`,
+            ], 60_000, { allowPlaylist: true })
             const info = JSON.parse(stdout)
             rawEntries.push(...mapEntries(info?.entries))
           } catch (err) {
@@ -361,7 +410,7 @@ export function createMediaTools(config) {
         }
       }
 
-      const noiseRegex = /\b(reaction|review|whatsapp\s*status|status\s*video|making\s*video|interview|teaser|trailer|shorts?|full\s*movie|jukebox|1\s*hour|non[\s-]*stop|announcement|podcast|vlog|episode|biriyani|recipe|unboxing|prank|comedy|news|speech|mashup|medley|hits\s*vol|evergreen\s*songs|back\s*to\s*back|collection)\b/i
+      const noiseRegex = /\b(reaction|review|whatsapp\s*status|status\s*video|making\s*video|interview|teaser|trailer|shorts?|full\s*movie|jukebox|1\s*hour|non[\s-]*stop|announcement|podcast|vlog|episode|biriyani|recipe|unboxing|prank|comedy|news|speech|mashup|medley|hits\s*vol|evergreen\s*songs|back\s*to\s*back|collection|8d\s*audio|instrumental|karaoke|cover|live\s+stage|live\s+performance|concert|ringtone|bgm|slowed|reverb|lofi)\b/i
       const seenIds = new Set()
       return rawEntries.filter(item => {
         if (!item?.id || !item?.title || seenIds.has(item.id)) return false
@@ -373,31 +422,53 @@ export function createMediaTools(config) {
       }).slice(0, safeLimit)
     },
 
-    async extractAiMetadata({ title = '', artist = '', cleanQuery = '', description = '' } = {}) {
+    /** Resolves a plain song name (e.g. "Hey Minnale - Amaran") to its best YouTube Music track. */
+    async resolveSongNameToYoutube(songName) {
+      const cleaned = String(songName || '')
+        .replace(/^\s*\d+[\.\)\-:]\s*/, '') // Strip leading numbering like "1. " or "51) "
+        .replace(/[*_`]/g, '')
+        .trim()
+      if (cleaned.length < 2) return null
+      try {
+        const matches = await this.searchYoutubeSongs(cleaned, 5)
+        return matches[0] || null
+      } catch {
+        return null
+      }
+    },
+
+    async extractAiMetadata({ title = '', artist = '', album = '', cleanQuery = '', description = '', itunes = null } = {}) {
+      if (!config.enableAi) return null
+      const itunesHint = itunes
+        ? `iTunes India match: title="${itunes.title || ''}", artist="${itunes.artist || ''}", album="${itunes.album || ''}", rawGenre="${itunes.genre || ''}"`
+        : 'iTunes India match: none'
+
       const prompt = [
-        'Extract clean music metadata as JSON with keys: title, artist, album, genre, mood, language, tags.',
-        'Rules:',
-        '- title: clean song title only (remove video spam like Official Video, Lyrical Video, 4K, movie/actor names). Keep mix style like (Lofi) or (Remix) if applicable.',
-        '- artist: comma-separated real composer and/or singers. NEVER use YouTube channel or record label names like Universal Music, Sony Music, Think Music, Sun TV.',
-        '- album: movie or album name only, or empty string.',
-        '- genre: pick ONE from [Melody, Mass, Lofi, Remix, Instrumental, Acoustic, Hip-Hop, Devotional, Classical, Pop].',
-        '- mood: pick ONE from [Romantic, Chill, Emotional, Energetic, Party, Focus, Feel Good, Devotional].',
-        '- language: pick ONE from [Tamil, Hindi, Telugu, Malayalam, English, Instrumental].',
-        '- tags: array of 3-7 short lowercase search tags (era like 90s/2020s, vibe, theme).',
+        'You are an expert Indian & global music metadata tagger. Return ONLY valid JSON with keys: title, artist, album, genre, mood, language, tags.',
+        'Strict Rules:',
+        '- title: clean song title ONLY (remove Official Video, Lyrical Video, 4K, movie name, actor names). Keep style tag like (Lofi) or (Remix) if it is a remix/lofi.',
+        '- artist: comma-separated REAL Music Composer and Playback Singers (max 3 names, e.g., "G.V. Prakash Kumar, Haricharan, Shweta Mohan"). NEVER include record labels (Sony Music, Think Music, Sun TV, T-Series, Saregama), production houses, directors, or non-singing actors/actresses. Only include an actor (like Vijay or Dhanush) if they actually sang the song.',
+        '- album: exact Movie or Album name only, or empty string if single.',
+        '- genre: MUST be EXACTLY ONE from ["Melody", "Rock", "Mass", "Lofi", "Remix", "Instrumental", "Acoustic", "Hip-Hop", "Devotional", "Classical", "Pop"]. Use "Rock" for rock/electric-guitar/anthem/high-energy rock songs, "Mass" for kuthu/folk/party-mass dance tracks, "Melody" for soulful/romantic/soft film songs.',
+        '- mood: MUST be EXACTLY ONE from ["Romantic", "Chill", "Emotional", "Energetic", "Party", "Focus", "Feel Good", "Devotional"].',
+        '- language: MUST be EXACTLY ONE from ["Tamil", "Hindi", "Telugu", "Malayalam", "Kannada", "English", "Instrumental"]. Identify carefully from song title, movie name, composer, and singers (do NOT default Indian songs written in English script to English!).',
+        '- tags: array of 3-6 short lowercase tags (era like 90s/2020s, vibe, instruments, style).',
         `Raw title: ${title}`,
         `Clean query: ${cleanQuery}`,
+        `Known album hint: ${album}`,
         `Channel/uploader: ${artist}`,
-        `Description excerpt: ${String(description || '').slice(0, 1200)}`,
+        itunesHint,
+        `Description excerpt: ${String(description || '').slice(0, 1400)}`,
       ].join('\n')
 
-      // 1. Primary AI: Groq (Ultra-fast LPU inference: ~300ms)
+      // 1. Primary AI: Groq (Ultra-fast LPU inference)
       if (config.groqApiKey) {
         const groqCandidateModels = [
           config.groqModel,
-          'openai/gpt-oss-20b',
-          'openai/gpt-oss-120b',
-          'qwen/qwen3.8-27b',
           'llama-3.3-70b-versatile',
+          'openai/gpt-oss-120b',
+          'openai/gpt-oss-20b',
+          'llama-3.1-8b-instant',
         ].filter(Boolean)
 
         const uniqueGroqModels = [...new Set(groqCandidateModels)]
@@ -415,7 +486,7 @@ export function createMediaTools(config) {
                 messages: [
                   {
                     role: 'system',
-                    content: 'You are an expert music metadata classifier. Return only a valid JSON object matching the requested schema.',
+                    content: 'You are an expert music metadata classifier specializing in Tamil, Indian, and global music. Return only a valid JSON object matching the exact schema and allowed enum values.',
                   },
                   {
                     role: 'user',
@@ -426,7 +497,7 @@ export function createMediaTools(config) {
                 temperature: 0.1,
                 max_tokens: 512,
               }),
-              signal: AbortSignal.timeout(6_000),
+              signal: AbortSignal.timeout(12_000),
             })
 
             if (res.ok) {
@@ -455,10 +526,8 @@ export function createMediaTools(config) {
         const candidateModels = [
           config.geminiModel,
           'gemini-2.5-flash',
-          'gemini-flash-latest',
           'gemini-2.5-flash-lite',
-          'gemini-3.5-flash-lite',
-          'gemini-3.5-flash',
+          'gemini-2.0-flash',
         ].filter(Boolean)
 
         const uniqueModels = [...new Set(candidateModels)]
@@ -476,7 +545,7 @@ export function createMediaTools(config) {
                   responseMimeType: 'application/json',
                 },
               }),
-              signal: AbortSignal.timeout(7_000),
+              signal: AbortSignal.timeout(12_000),
             })
             if (!res.ok) {
               const errBody = await res.text().catch(() => '')

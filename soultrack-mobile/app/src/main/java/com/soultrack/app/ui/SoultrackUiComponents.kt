@@ -465,9 +465,9 @@ internal fun SongRow(
             )
             val subtitle = buildString {
                 append(song.artist)
-                if (song.genre.isNotBlank()) {
+                if (song.album.isNotBlank() && !song.album.equals(song.title, ignoreCase = true)) {
                     append(" · ")
-                    append(song.genre)
+                    append(song.album)
                 }
                 append(" · ")
                 append(formatDurationSec(song.durationSeconds))
@@ -566,10 +566,10 @@ internal fun SongOptionsSheet(
                 }
             }
 
-            val metaPills = listOf(song.genre, song.mood, song.language, song.album)
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
+            val metaPills = listOf(song.album, song.language)
+              .map { it.trim() }
+              .filter { it.isNotEmpty() && !it.equals(song.title, ignoreCase = true) }
+              .distinct()
             if (metaPills.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
